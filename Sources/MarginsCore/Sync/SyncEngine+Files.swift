@@ -2,8 +2,6 @@ import CryptoKit
 import Foundation
 
 extension SyncEngine {
-    // MARK: - File Helpers
-
     func writeConflictCopy(localData: Data, title: String) throws -> URL {
         let name = Self.conflictFilename(title: title, hostName: hostName, date: now())
         let url = uniqueLocalURL(preferredName: name)

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import MarginsCore
 import SwiftUI
@@ -19,7 +20,7 @@ struct PendingInfo: Equatable {
 
 @MainActor
 final class AppState: ObservableObject {
-    @Published var doc = MarginsDocument() { didSet { scheduleThreads() } }
+    @Published var doc = MarginsDocument() { didSet { scheduleThreads(); refreshSemanticZoomWordCount() } }
     @Published var fileURL: URL
     @Published var pending = PendingInfo() { didSet { scheduleThreads() } }
     @Published var inFlight = 0
@@ -53,9 +54,34 @@ final class AppState: ObservableObject {
     /// Steps whose next thought starts a fresh paragraph (a tool call happened since the last one).
     var thoughtBreak: Set<Int> = []
     @Published var lastError: String?
+    @Published var semanticZoomStop: SemanticZoomStop = .full
+    @Published var semanticZoomLoading = false
+    @Published var semanticZoomError: String?
+    @Published var semanticZoomWordCount = 0
+    @Published var semanticZoomSourceWordCount = 0
+    @Published var semanticZoomStartedAt: Date?
+    @Published var semanticZoomStatus: String?
+    @Published var semanticZoomHTML: String?
+    var semanticZoomTask: Task<Void, Never>?
+    var semanticZoomRequestID = UUID()
+    var semanticZoomAnchorHeading: String?
+    var semanticZoomCache = SemanticZoomCache()
 
-    @Published var providers: [ProviderConfig] { didSet { persistProviders() } }
-    @Published var activeProviderID: UUID { didSet { defaults.set(activeProviderID.uuidString, forKey: "activeProvider") } }
+    @Published var providers: [ProviderConfig] { didSet { persistProviders(); reconcileAgentTarget() } }
+    @Published var agentTarget: AgentTarget { didSet { agentTargetChanged(from: oldValue) } }
+    var lastLocalProviderID: UUID {
+        didSet { if lastLocalProviderID != oldValue { defaults.set(lastLocalProviderID.uuidString, forKey: "activeProvider") } }
+    }
+    var lastCloudBackend: CloudBackend {
+        didSet { if lastCloudBackend != oldValue { defaults.set(lastCloudBackend.rawValue, forKey: "lastCloudBackend") } }
+    }
+    @Published var enabledCloudBackends: Set<CloudBackend> {
+        didSet {
+            guard enabledCloudBackends != oldValue else { return }
+            defaults.set(CloudBackend.allCases.filter(enabledCloudBackends.contains).map(\.rawValue), forKey: "enabledCloudBackends")
+            reconcileAgentTarget()
+        }
+    }
     @Published var models: [UUID: [ModelInfo]] = [:]
     @Published private(set) var zoom: Double = 1.0
     @Published var fontPreferences: FontPreferences {
@@ -65,15 +91,77 @@ final class AppState: ObservableObject {
             applyFontsToEditor()
         }
     }
+    // Theme state (logic in AppState+Theme.swift)
+    @Published var selectedThemeID = MarginsTheme.defaultID {
+        didSet {
+            guard selectedThemeID != oldValue else { return }
+            defaults.set(selectedThemeID, forKey: "selectedThemeID")
+            applyThemeToEditor()
+        }
+    }
+    @Published var appearanceMode = AppearanceMode.system {
+        didSet {
+            guard appearanceMode != oldValue else { return }
+            defaults.set(appearanceMode.rawValue, forKey: "appearanceMode")
+            applyAppearance()
+        }
+    }
+    /// The window's effective appearance (system or forced), reported by ContentView.
+    @Published var effectiveColorScheme = ThemeColorScheme.light {
+        didSet { if effectiveColorScheme != oldValue { applyThemeToEditor() } }
+    }
+    var themeObserver: AnyCancellable?
+    // Zen Mode state (logic in AppState+Zen.swift); zenMode is per window, the options persist.
+    @Published var zenMode = false { didSet { if zenMode != oldValue { zenModeChanged() } } }
+    @Published var zenTypewriter = false { didSet { persistZenPreferences(changed: zenTypewriter != oldValue) } }
+    @Published var zenParagraphFocus = false { didSet { persistZenPreferences(changed: zenParagraphFocus != oldValue) } }
+    var zenRestoreHistory = false
+    /// Unsent instruction text; lives here so it survives the instruction pane being hidden (Zen Mode).
+    @Published var composerDraft = ""
 
     let editor = EditorBridge()
-    private var instances: [UUID: (config: ProviderConfig, provider: ModelProvider)] = [:]
+    var instances: [UUID: (config: ProviderConfig, provider: ModelProvider)] = [:]
     let defaults: UserDefaults
     var saveTask: Task<Void, Never>?
     private var settingsObserver: NSObjectProtocol?
+    private var projectFolderObserver: NSObjectProtocol?
     let projectFolderStore: ProjectFolderStore
     var fileWatcher: FileChangeWatcher?
     @Published var projectFolderRevision = 0
+
+    // Cloud agent state: Copilot (logic in AppState+CloudAgents.swift)
+    @Published var cloudRepo = ""
+    @Published var cloudBaseRef = "main"
+    @Published var cloudCreatePR = false
+    @Published var cloudDefaultCreatePR: Bool {
+        didSet {
+            guard cloudDefaultCreatePR != oldValue else { return }
+            defaults.set(cloudDefaultCreatePR, forKey: "cloudDefaultCreatePR")
+            if cloudCreatePR == oldValue { cloudCreatePR = cloudDefaultCreatePR }
+        }
+    }
+    @Published var cloudAuthStatus: CopilotCloudAuthStatus?
+    @Published var cloudDirtyFilesCount = 0
+    @Published var cloudLogs: [UUID: String] = [:]
+    @Published var cloudStreamingIntentIDs: Set<UUID> = []
+    var cloudPollTasks: [UUID: Task<Void, Never>] = [:]
+    var cloudLogTasks: [UUID: Task<Void, Never>] = [:]
+    var cloudNotifiedAttention: Set<UUID> = []
+    let cloudClient = CopilotCloudClient()
+    // Amp Cloud state (logic in AppState+AmpCloud.swift); `cloudRepo` doubles as the Amp project.
+    @Published var ampDetached = false
+    @Published var ampDefaultDetached: Bool {
+        didSet {
+            guard ampDefaultDetached != oldValue else { return }
+            defaults.set(ampDefaultDetached, forKey: "ampDefaultDetached")
+            if ampDetached == oldValue { ampDetached = ampDefaultDetached }
+        }
+    }
+    @Published var ampAuthStatus: AmpPreflightStatus?
+    var ampStreamTasks: [UUID: Task<Void, Never>] = [:]
+    let ampSerializer = AmpTurnSerializer()
+    /// Shared by every window so the key is read from `pass` (and pinentry shown) at most once per launch.
+    static let sharedAmpClient = AmpCloudClient()
 
     init(restoreLastDocument: Bool = false, untitledURL: URL? = nil, defaults: UserDefaults = .standard,
          projectFolderStore: ProjectFolderStore = .shared) {
@@ -86,8 +174,18 @@ final class AppState: ObservableObject {
             list = stored
         }
         let saved = ud.string(forKey: "activeProvider").flatMap(UUID.init(uuidString:))
+        let local = AgentTarget.localFallback(preferred: saved, providers: list) ?? list[0].id
         providers = list
-        activeProviderID = list.first { $0.id == saved }?.id ?? list.first { $0.enabled }?.id ?? list[0].id
+        lastLocalProviderID = local
+        agentTarget = .local(local)
+        lastCloudBackend = ud.string(forKey: "lastCloudBackend").flatMap(CloudBackend.init(rawValue:)) ?? .copilot
+        enabledCloudBackends = Self.readEnabledCloudBackends(ud)
+        let createPR = ud.bool(forKey: "cloudDefaultCreatePR")
+        let detached = ud.bool(forKey: "ampDefaultDetached")
+        cloudDefaultCreatePR = createPR
+        ampDefaultDetached = detached
+        cloudCreatePR = createPR
+        ampDetached = detached
         if let data = ud.data(forKey: "fontPreferences"),
            let storedFonts = try? JSONDecoder().decode(FontPreferences.self, from: data) {
             fontPreferences = storedFonts
@@ -99,6 +197,8 @@ final class AppState: ObservableObject {
         editor.onMessage = { [weak self] type, body in self?.handle(type, body) }
         editor.assetLookup = { [weak self] id in self?.doc.assets[id] }
         editor.onAddAsset = { [weak self] data, mime in self?.doc.addAsset(data, mime: mime) }
+        loadThemePreferences()
+        loadZenPreferences()
         if ud.object(forKey: "showOutline") != nil { showOutline = ud.bool(forKey: "showOutline") }
         if let p = ud.string(forKey: "toolPolicy").flatMap(AgentToolPolicy.init(rawValue:)) { toolPolicy = p }
         let savedZoom = ud.double(forKey: "zoom")
@@ -110,18 +210,34 @@ final class AppState: ObservableObject {
             Task { @MainActor in
                 self?.reloadProviderSettings()
                 self?.reloadFontPreferences()
+                self?.loadThemePreferences()
+                self?.loadZenPreferences()
+            }
+        }
+        projectFolderObserver = NotificationCenter.default.addObserver(
+            forName: ProjectFolderStore.didChangeNotification, object: projectFolderStore, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.projectFolderRevision += 1
             }
         }
 
         if restoreLastDocument, let last = defaults.url(forKey: "lastDocument"), FileManager.default.fileExists(atPath: last.path) {
             open(last)
         }
+        themeObserver = ThemeStore.shared.$themes.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyThemeToEditor() }
+        }
         startWatchingCurrentFile()
+        resumeCloudPolling()
+        refreshCloudContext()
     }
 
     deinit {
+        semanticZoomTask?.cancel()
         fileWatcher?.stop()
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
+        if let projectFolderObserver { NotificationCenter.default.removeObserver(projectFolderObserver) }
     }
 
     // MARK: - zoom
@@ -138,85 +254,4 @@ final class AppState: ObservableObject {
         defaults.set(zoom, forKey: "zoom")
     }
 
-    // MARK: - providers
-
-    var activeProvider: ProviderConfig? { providers.first { $0.id == activeProviderID } }
-    var enabledProviders: [ProviderConfig] { providers.filter(\.enabled) }
-
-    func setModel(_ model: String, for id: UUID) {
-        guard let i = providers.firstIndex(where: { $0.id == id }) else { return }
-        providers[i].model = model
-    }
-
-    func setReasoningEffort(_ effort: ReasoningEffort?, for id: UUID) {
-        guard let i = providers.firstIndex(where: { $0.id == id }), providers[i].kind == .codex else { return }
-        providers[i].reasoningEffort = effort
-    }
-
-    private func reloadProviderSettings() {
-        guard let data = defaults.data(forKey: "providers"),
-              let stored = try? JSONDecoder().decode([ProviderConfig].self, from: data), !stored.isEmpty else { return }
-        if providers != stored {
-            // Existing runs keep their provider; provider(for:) refreshes changed connections on next use.
-            for config in providers where !stored.contains(config) { models[config.id] = nil }
-            providers = stored
-        }
-        let saved = defaults.string(forKey: "activeProvider").flatMap(UUID.init(uuidString:))
-        let selected = providers.first { $0.id == saved }?.id ?? providers.first { $0.enabled }?.id ?? providers[0].id
-        if selected != activeProviderID { activeProviderID = selected }
-    }
-
-    private func persistProviders() {
-        if let d = try? JSONEncoder().encode(providers) { defaults.set(d, forKey: "providers") }
-    }
-
-    private func reloadFontPreferences() {
-        guard let data = defaults.data(forKey: "fontPreferences"),
-              let stored = try? JSONDecoder().decode(FontPreferences.self, from: data) else { return }
-        if fontPreferences != stored {
-            fontPreferences = stored
-        }
-    }
-
-    private func persistFontPreferences() {
-        if let d = try? JSONEncoder().encode(fontPreferences) { defaults.set(d, forKey: "fontPreferences") }
-    }
-
-    private func applyFontsToEditor() {
-        let docFont = fontPreferences.documentFontCSS
-        let uiFont = fontPreferences.uiFontCSS
-        Task { await editor.setFonts(document: docFont, ui: uiFont) }
-    }
-
-    func provider(for config: ProviderConfig) throws -> ModelProvider {
-        if let hit = instances[config.id], hit.config.binaryPath == config.binaryPath,
-           hit.config.baseURL == config.baseURL, hit.config.kind == config.kind {
-            return hit.provider
-        }
-        instances[config.id]?.provider.shutdown()
-        let p = try ProviderFactory.make(config, apiKey: Keychain.get(config.id.uuidString))
-        instances[config.id] = (config, p)
-        return p
-    }
-
-    func invalidate(_ id: UUID) {
-        instances[id]?.provider.shutdown()
-        instances[id] = nil
-        models[id] = nil
-    }
-
-    func loadModels(for config: ProviderConfig) async {
-        do {
-            let list = try await provider(for: config).availableModels()
-            models[config.id] = list
-        } catch {
-            models[config.id] = []
-            lastError = error.localizedDescription
-        }
-    }
-
-    func shutdownProviders() {
-        instances.values.forEach { $0.provider.shutdown() }
-        instances.removeAll()
-    }
 }

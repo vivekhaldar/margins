@@ -51,26 +51,15 @@ struct MarginsApp: App {
                     .keyboardShortcut("g", modifiers: [.command, .shift])
             }
             CommandMenu("Format") {
-                Button("Bold") { Task { await state.editor.format("bold") } }.keyboardShortcut("b")
-                Button("Italic") { Task { await state.editor.format("italic") } }.keyboardShortcut("i")
-                Button("Underline") { Task { await state.editor.format("underline") } }.keyboardShortcut("u")
-                Divider()
-                Button("Bulleted List") { Task { await state.editor.format("bullets") } }
-                    .keyboardShortcut("8", modifiers: [.command, .shift])
-                Button("Numbered List") { Task { await state.editor.format("numbers") } }
-                    .keyboardShortcut("7", modifiers: [.command, .shift])
-                Button("Checklist") { Task { await state.editor.format("checklist") } }
-                    .keyboardShortcut("9", modifiers: [.command, .shift])
-                Button("Toggle Checked") { Task { await state.editor.format("toggleCheck") } }
-                    .keyboardShortcut("x", modifiers: [.command, .shift])
-                Divider()
-                Button("Clear Inline Formatting") { Task { await state.editor.format("removeFormat") } }
-                    .keyboardShortcut("0", modifiers: [.command, .option])
+                formatItems
             }
             CommandMenu("Insert") {
                 Button("Link…") { state.editLink() }.keyboardShortcut("k")
+                    .disabled(state.semanticZoomStop.rawValue < 100)
                 Button("Image…") { state.insertImageFromFile() }.keyboardShortcut("i", modifiers: [.command, .shift])
+                    .disabled(state.semanticZoomStop.rawValue < 100)
             }
+            semanticZoomCommands
             CommandGroup(before: .toolbar) {
                 Button("Zoom In") { state.zoomIn() }.keyboardShortcut("+")
                 Button("Zoom Out") { state.zoomOut() }.keyboardShortcut("-")
@@ -78,17 +67,27 @@ struct MarginsApp: App {
                 Divider()
                 Button(state.showOutline ? "Hide Outline" : "Show Outline") { state.showOutline.toggle() }
                     .keyboardShortcut("o", modifiers: [.command, .control])
+                Button(state.zenMode ? "Exit Zen Mode" : "Enter Zen Mode") { state.toggleZenMode() }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
                 Divider()
             }
             CommandMenu("Review") {
                 Button("Accept All Changes") { state.reviewAll(accept: true) }
                     .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .disabled(state.semanticZoomStop.rawValue < 100)
                 Button("Reject All Changes") { state.reviewAll(accept: false) }
                     .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                    .disabled(state.semanticZoomStop.rawValue < 100)
                 Divider()
                 Button(state.showHistory ? "Hide History" : "Show History") { state.showHistory.toggle() }
             }
             CommandMenu("Agent") {
+                Button(state.isCloudTarget ? "Switch to Local Agent" : "Switch to Cloud Agent") {
+                    state.toggleLocalCloudTarget()
+                }
+                .keyboardShortcut("a", modifiers: [.command, .option, .shift])
+                .disabled(state.enabledCloudBackends.isEmpty && !state.isCloudTarget)
+                Divider()
                 Picker("Tools", selection: Binding(get: { state.toolPolicy }, set: { state.toolPolicy = $0 })) {
                     ForEach(AgentToolPolicy.allCases) { Text($0.title).tag($0) }
                 }
@@ -100,6 +99,20 @@ struct MarginsApp: App {
                 Divider()
                 Button("Project Folder…") { state.chooseProjectFolder() }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
+                Menu("Recent Projects") {
+                    let recent = state.recentProjectFolders
+                    if recent.isEmpty {
+                        Button("No Recent Projects") {}.disabled(true)
+                    } else {
+                        ForEach(recent, id: \.self) { url in
+                            Button(ProjectFolderStore.displayLabel(for: url, among: recent)) {
+                                state.selectProjectFolder(url)
+                            }
+                        }
+                        Divider()
+                        Button("Clear Recent Projects") { state.clearRecentProjectFolders() }
+                    }
+                }
                 Button("Stop Using Project Folder") { state.setProjectFolder(nil) }
                     .disabled(state.projectFolderPath == nil)
                 Button(state.projectURL == nil ? "Reveal Agent Workspace" : "Show Project in Finder") { state.revealWorkspace() }
@@ -110,6 +123,53 @@ struct MarginsApp: App {
             SettingsView().environmentObject(DocumentWindows.shared.settingsState)
         }
     }
+
+    private var semanticZoomCommands: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button("Shorter Document") { state.stepSemanticZoom(shorter: true) }
+                .keyboardShortcut("[", modifiers: [.command, .option])
+                .disabled(state.busy || state.semanticZoomStop.rawValue == 10
+                    || (state.semanticZoomStop.rawValue == 100
+                        && (!state.canSemanticZoom || state.semanticZoomSourceWordCount < SemanticZoomStop.minimumWordCount)))
+            Button("Longer Document") { state.stepSemanticZoom(shorter: false) }
+                .keyboardShortcut("]", modifiers: [.command, .option])
+                .disabled(state.busy || state.semanticZoomStop.rawValue == 100)
+            Button("Full Document") { state.setSemanticZoom(.full) }
+                .keyboardShortcut("0", modifiers: [.command, .option])
+                .disabled(state.semanticZoomStop.rawValue == 100)
+            Divider()
+        }
+    }
+
+    private var formatItems: some View {
+        Group {
+            Button("Body") { Task { await state.editor.format("paragraph") } }
+                .keyboardShortcut("0", modifiers: [.command, .shift])
+            Button("Heading 1") { Task { await state.editor.format("h1") } }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+            Button("Heading 2") { Task { await state.editor.format("h2") } }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+            Button("Heading 3") { Task { await state.editor.format("h3") } }
+                .keyboardShortcut("3", modifiers: [.command, .option])
+            Divider()
+            Button("Bold") { Task { await state.editor.format("bold") } }.keyboardShortcut("b")
+            Button("Italic") { Task { await state.editor.format("italic") } }.keyboardShortcut("i")
+            Button("Underline") { Task { await state.editor.format("underline") } }.keyboardShortcut("u")
+            Divider()
+            Button("Bulleted List") { Task { await state.editor.format("bullets") } }
+                .keyboardShortcut("8", modifiers: [.command, .shift])
+            Button("Numbered List") { Task { await state.editor.format("numbers") } }
+                .keyboardShortcut("7", modifiers: [.command, .shift])
+            Button("Checklist") { Task { await state.editor.format("checklist") } }
+                .keyboardShortcut("9", modifiers: [.command, .shift])
+            Button("Toggle Checked") { Task { await state.editor.format("toggleCheck") } }
+                .keyboardShortcut("x", modifiers: [.command, .shift])
+            Divider()
+            Button("Clear Inline Formatting") { Task { await state.editor.format("removeFormat") } }
+                .keyboardShortcut("0", modifiers: [.command, .option, .shift])
+        }
+        .disabled(state.semanticZoomStop.rawValue < 100)
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -117,14 +177,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Needed when launched as a bare SwiftPM executable (no Info.plist).
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        AgentNotifications.shared.installDelegate()
         installZoomKeys()
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(systemDidWake(_:)),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification,
                      NSWindow.didBecomeKeyNotification, NSWindow.didMiniaturizeNotification,
                      NSWindow.didDeminiaturizeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(windowSessionChanged(_:)),
                                                    name: name, object: nil)
+        }
+    }
+
+    @objc private func systemDidWake(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            DocumentWindows.shared.reconcileCloudTasksAfterWake()
         }
     }
 
@@ -134,7 +207,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func windowSessionChanged(_ notification: Notification) {
-        MainActor.assumeIsolated { DocumentWindows.shared.persistSession() }
+        MainActor.assumeIsolated {
+            DocumentWindows.shared.persistSession()
+            if notification.name == NSWindow.didBecomeKeyNotification,
+               let keyState = DocumentWindows.shared.keyState {
+                AgentNotifications.shared.clearNotifications(forDocumentURL: keyState.fileURL)
+                keyState.pollActiveCloudTasksImmediately(trigger: .focus)
+            }
+        }
     }
 
     private var awaitingTermination = false

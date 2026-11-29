@@ -20,6 +20,7 @@ final class DocumentWindows {
     /// Closed windows leave the restoration session immediately, while their last
     /// editor snapshot drains asynchronously. Quit waits for these saves too.
     private var closingSaves: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var pendingFocus: [URL: (threadID: UUID?, intentID: UUID?)] = [:]
     private static let sessionKey = "openDocumentWindows"
 
     init(defaults: UserDefaults = .standard) {
@@ -56,6 +57,10 @@ final class DocumentWindows {
     var keyState: AppState? {
         guard let window = NSApp.keyWindow else { return nil }
         return states[ObjectIdentifier(window)]
+    }
+
+    var frontmostDocumentState: AppState? {
+        NSApp.orderedWindows.lazy.compactMap { self.states[ObjectIdentifier($0)] }.first
     }
 
     func makeState(url: URL?) -> AppState {
@@ -127,6 +132,9 @@ final class DocumentWindows {
             }
             state.saveNow(includeEmpty: true)
             self.persistSession()
+            if let target = self.pendingFocus.removeValue(forKey: state.fileURL.standardizedFileURL) {
+                self.reveal(in: state, threadID: target.threadID, intentID: target.intentID)
+            }
         }
     }
 
@@ -157,6 +165,12 @@ final class DocumentWindows {
         terminating = true
     }
 
+    func reconcileCloudTasksAfterWake() {
+        for state in states.values {
+            state.pollActiveCloudTasksImmediately(trigger: .wake)
+        }
+    }
+
     func reloadOpenWindowIfNeeded(at url: URL) {
         let standardized = url.standardizedFileURL
         for state in states.values where state.fileURL.standardizedFileURL == standardized {
@@ -184,6 +198,26 @@ final class DocumentWindows {
             openWindow(url)
         } else {
             pendingURLs.append(url)
+        }
+    }
+
+    func focus(_ url: URL, threadID: UUID? = nil, intentID: UUID? = nil) {
+        let standardized = url.standardizedFileURL
+        if let entry = states.first(where: { $0.value.fileURL.standardizedFileURL == standardized }) {
+            windows[entry.key]?.makeKeyAndOrderFront(nil)
+            reveal(in: entry.value, threadID: threadID, intentID: intentID)
+        } else {
+            if threadID != nil || intentID != nil { pendingFocus[standardized] = (threadID, intentID) }
+            open(standardized)
+        }
+    }
+
+    private func reveal(in state: AppState, threadID: UUID?, intentID: UUID?) {
+        if let threadID {
+            state.openThread(threadID)
+        } else if let intentID {
+            state.revealedIntentID = intentID
+            state.instructionRevealRequest = UUID()
         }
     }
 

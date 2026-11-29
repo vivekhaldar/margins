@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum SyncStatus: Equatable, Sendable {
@@ -168,21 +169,8 @@ public actor SyncEngine {
             let finalStatus = computeSettledStatus()
             updateStatus(finalStatus)
             return finalStatus
-        } catch let err as SyncError {
-            persistIndex()
-            if err.isOffline {
-                let s = SyncStatus.offline(pendingCount: index.pendingUploadCount)
-                updateStatus(s)
-                return s
-            }
-            let s = SyncStatus.error(err.localizedDescription)
-            updateStatus(s)
-            return s
         } catch {
-            persistIndex()
-            let s = SyncStatus.error(error.localizedDescription)
-            updateStatus(s)
-            return s
+            return handleSyncError(error)
         }
     }
 
@@ -240,21 +228,8 @@ public actor SyncEngine {
             let settled = computeSettledStatus()
             updateStatus(settled)
             return settled
-        } catch let err as SyncError {
-            persistIndex()
-            if err.isOffline {
-                let s = SyncStatus.offline(pendingCount: index.pendingUploadCount)
-                updateStatus(s)
-                return s
-            }
-            let s = SyncStatus.error(err.localizedDescription)
-            updateStatus(s)
-            return s
         } catch {
-            persistIndex()
-            let s = SyncStatus.error(error.localizedDescription)
-            updateStatus(s)
-            return s
+            return handleSyncError(error)
         }
     }
 
@@ -306,6 +281,20 @@ public actor SyncEngine {
         try? FileManager.default.removeItem(at: indexURL)
         updateStatus(.disconnected)
         onEvent?(.indexUpdated(index))
+    }
+
+    // MARK: - Status & Persistence
+
+    private func handleSyncError(_ error: Error) -> SyncStatus {
+        persistIndex()
+        let next: SyncStatus
+        if let err = error as? SyncError, err.isOffline {
+            next = .offline(pendingCount: index.pendingUploadCount)
+        } else {
+            next = .error(error.localizedDescription)
+        }
+        updateStatus(next)
+        return next
     }
 
     func computeSettledStatus() -> SyncStatus {

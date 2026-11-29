@@ -6,7 +6,6 @@ import SwiftUI
 struct IntentPane: View {
     @EnvironmentObject var state: AppState
     @Environment(\.interfaceZoom) private var zoom
-    @StateObject private var draftBox = Local("")
     @FocusState private var composerFocused: Bool
 
     private let suggestions = ["Tighten the prose", "Add an example", "Make it more concrete", "Add a summary at the top"]
@@ -54,16 +53,22 @@ struct IntentPane: View {
             Divider()
             composer
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(ThemedRailBackground())
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !state.doc.intents.isEmpty {
+            HStack {
+                AgentMenu(compact: true)
+                Spacer()
+            }
+            if let backend = state.activeCloudBackend {
+                CloudComposerOptions(backend: backend).id(backend)
+            } else if !state.doc.intents.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(suggestions, id: \.self) { s in
-                            Button(s) { draftBox.value = s; send() }
+                            Button(s) { state.composerDraft = s; send() }
                                 .buttonStyle(.plain)
                                 .uiFont(.caption)
                                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -74,7 +79,7 @@ struct IntentPane: View {
                 }
             }
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $draftBox.value)
+                TextEditor(text: $state.composerDraft)
                     .uiFont(.body)
                     .scrollContentBackground(.hidden)
                     .focused($composerFocused)
@@ -85,9 +90,8 @@ struct IntentPane: View {
                         send()
                         return .handled
                     }
-                if draftBox.value.isEmpty {
-                    Text(state.doc.intents.isEmpty ? "What do you want to write? e.g. “A design doc for rate limiting our public API”"
-                                                   : "Refine the document… (select text first to scope it)")
+                if state.composerDraft.isEmpty {
+                    Text(composerPlaceholder)
                         .uiFont(.body)
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -102,18 +106,41 @@ struct IntentPane: View {
                 Spacer()
                 // Return (including ⌘Return) is handled by the focused composer above.
                 // A window-wide shortcut here would steal ⌘Return from the document.
-                Button("Send") { send() }
+                Button(state.isCloudTarget ? "Launch" : "Send") { send() }
                     .uiFont(.body)
-                    .disabled(draftBox.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sendDisabled)
             }
         }
         .padding(12)
         .onAppear { composerFocused = true }
     }
 
+    private var composerPlaceholder: String {
+        if let backend = state.activeCloudBackend {
+            return "Describe a task for \(backend.providerName)…"
+        }
+        return state.doc.intents.isEmpty
+            ? "What do you want to write? e.g. “A design doc for rate limiting our public API”"
+            : "Refine the document… (select text first to scope it)"
+    }
+
+    private var sendDisabled: Bool {
+        if state.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        if let backend = state.activeCloudBackend {
+            return state.cloudRepo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || (backend == .copilot && state.cloudBaseRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        return state.activeProvider == nil
+    }
+
     private func send() {
-        state.submit(draftBox.value)
-        draftBox.value = ""
+        guard !sendDisabled else { return }
+        if state.isCloudTarget {
+            state.submitCloud(state.composerDraft)
+        } else {
+            state.submit(state.composerDraft)
+        }
+        state.composerDraft = ""
     }
 }
 
@@ -157,19 +184,26 @@ struct IntentCard: View {
             if let quote = intent.quote, let thread = intent.thread {
                 Button { state.openThread(thread) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: "text.bubble").foregroundStyle(Color.accentColor)
+                        Image(systemName: "text.bubble").foregroundStyle(.themeThreadAccent)
                         Text("“\(quote)”").italic().lineLimit(2).foregroundStyle(.secondary)
                     }
                     .uiFont(.caption)
                     .padding(.leading, 6)
-                    .overlay(Rectangle().fill(Color.yellow.opacity(0.7)).frame(width: 2), alignment: .leading)
+                    .overlay(Rectangle().fill(.themeThreadAccent).frame(width: 2), alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Open this thread in the document")
             }
             Text(intent.text).uiFont(.body, weight: .medium).textSelection(.enabled)
-            status
+            if let cloudTask = intent.cloudTask {
+                CloudTaskCardSection(intent: intent, task: cloudTask)
+                if let e = intent.error {
+                    Text(e).uiFont(.caption).foregroundStyle(.red).textSelection(.enabled)
+                }
+            } else {
+                status
+            }
             if intent.steps != nil || state.liveThought[intent.step] != nil {
                 AgentActivity(intent: intent)
             }
@@ -215,16 +249,16 @@ struct IntentCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(isActive ? Color.accentColor.opacity(0.1) : Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(isActive ? ThemeToken.themeAccentBg : ThemeToken.themeSheet))
         .overlay(alignment: .leading) {
             if isActive {
-                Capsule().fill(Color.accentColor)
+                Capsule().fill(.themeAccent)
                     .frame(width: 3)
                     .padding(.vertical, 10)
                     .allowsHitTesting(false)
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isActive || state.revealedIntentID == intent.id ? Color.accentColor : (hoverBox.value && pendingCount > 0 ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.2)), lineWidth: isActive || state.revealedIntentID == intent.id ? 2 : 1).allowsHitTesting(false))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isActive || state.revealedIntentID == intent.id ? AnyShapeStyle(.themeAccent) : (hoverBox.value && pendingCount > 0 ? AnyShapeStyle(ThemeToken.themeAccent.opacity(0.6)) : AnyShapeStyle(.themeLine)), lineWidth: isActive || state.revealedIntentID == intent.id ? 2 : 1).allowsHitTesting(false))
         .onHover { h in
             hoverBox.value = h
             if pendingCount > 0 || !h { state.hover(step: h ? intent.step : nil) }

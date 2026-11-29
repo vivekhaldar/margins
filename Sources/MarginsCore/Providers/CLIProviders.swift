@@ -1,30 +1,91 @@
 import Foundation
 
-/// ChatGPT subscription via the official Codex CLI: `codex exec --json --output-schema … -`.
+private struct CodexModelsCache: Decodable {
+    let models: [CodexCachedModel]
+}
+
+private struct CodexCachedModel: Decodable {
+    let slug: String
+    let displayName: String?
+    let visibility: String?
+    let priority: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case slug
+        case displayName = "display_name"
+        case visibility
+        case priority
+    }
+}
+
+/// ChatGPT subscription via the official Codex CLI, with optional structured output.
 public final class CodexExecProvider: ModelProvider {
     public let kind: ProviderKind = .codex
     public let displayName: String
     private let executable: URL
+    private let modelsCacheURL: URL
 
-    public init(displayName: String, executable: URL) {
+    public static var defaultModelsCacheURL: URL {
+        if let codexHome = ProcessInfo.processInfo.environment["CODEX_HOME"], !codexHome.isEmpty {
+            return URL(fileURLWithPath: codexHome).appendingPathComponent("models_cache.json")
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".codex/models_cache.json")
+    }
+
+    private static let defaultModel = ModelInfo(id: "", name: "Default (from ~/.codex/config.toml)")
+    private static let fallbackModels = [
+        ModelInfo(id: "gpt-6.1-sol", name: "gpt-6.1-sol"),
+        ModelInfo(id: "gpt-6-luna", name: "gpt-6-luna")
+    ]
+
+    public init(displayName: String, executable: URL,
+                modelsCacheURL: URL = CodexExecProvider.defaultModelsCacheURL) {
         self.displayName = displayName
         self.executable = executable
+        self.modelsCacheURL = modelsCacheURL
     }
 
     public func availableModels() async throws -> [ModelInfo] {
-        // Codex has no machine-readable model list; empty id = the CLI's configured default.
-        [ModelInfo(id: "", name: "Default (from ~/.codex/config.toml)"),
-         ModelInfo(id: "gpt-6.1-sol", name: "gpt-6.1-sol"),
-         ModelInfo(id: "gpt-6-luna", name: "gpt-6-luna")]
+        Self.availableModels(cacheURL: modelsCacheURL)
+    }
+
+    static func availableModels(cacheURL: URL) -> [ModelInfo] {
+        if let data = try? Data(contentsOf: cacheURL) {
+            let cached = parseModelsCache(data)
+            if !cached.isEmpty { return [defaultModel] + cached }
+        }
+        return [defaultModel] + fallbackModels
+    }
+
+    static func parseModelsCache(_ data: Data) -> [ModelInfo] {
+        guard let cache = try? JSONDecoder().decode(CodexModelsCache.self, from: data) else { return [] }
+        let sorted = cache.models.enumerated()
+            .filter { $0.element.visibility == "list" && !$0.element.slug.isEmpty }
+            .sorted { lhs, rhs in
+                let lp = lhs.element.priority ?? Int.max
+                let rp = rhs.element.priority ?? Int.max
+                return lp != rp ? lp < rp : lhs.offset < rhs.offset
+            }
+        var seen = Set<String>()
+        var result: [ModelInfo] = []
+        for (_, entry) in sorted where seen.insert(entry.slug).inserted {
+            let trimmed = entry.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = (trimmed?.isEmpty == false) ? trimmed : entry.slug
+            result.append(ModelInfo(id: entry.slug, name: name))
+        }
+        return result
     }
 
     public func generate(_ request: GenerationRequest) async throws -> String {
-        let schemaURL = ProcessRunner.scratchDirectory().appendingPathComponent("edit-plan.schema.json")
-        try EditPlanSchema.json.write(to: schemaURL, atomically: true, encoding: .utf8)
+        let schemaURL = ProcessRunner.scratchDirectory().appendingPathComponent("output-\(UUID().uuidString).schema.json")
+        let schemaArgs = try Self.schemaArguments(request.outputSchema, at: schemaURL)
+        defer {
+            if request.outputSchema != nil { try? FileManager.default.removeItem(at: schemaURL) }
+        }
         let tools = request.tools
         let cwd = tools?.workspace ?? ProcessRunner.scratchDirectory()
-        var args = ["exec", "--json", "--output-schema", schemaURL.path, "--skip-git-repo-check",
-                    "--ephemeral", "-C", cwd.path]
+        var args = ["exec", "--json"] + schemaArgs + ["--skip-git-repo-check", "--ephemeral", "-C", cwd.path]
         args += Self.effortArguments(request.reasoningEffort)
         args += Self.policyArguments(tools?.policy ?? .off)
         if let m = request.model, !m.isEmpty { args += ["-m", m] }
@@ -41,6 +102,12 @@ public final class CodexExecProvider: ModelProvider {
     static func effortArguments(_ effort: ReasoningEffort?) -> [String] {
         guard let effort else { return [] }
         return ["-c", "model_reasoning_effort=\"\(effort.rawValue)\""]
+    }
+
+    static func schemaArguments(_ schema: String?, at url: URL) throws -> [String] {
+        guard let schema else { return [] }
+        try schema.write(to: url, atomically: true, encoding: .utf8)
+        return ["--output-schema", url.path]
     }
 
     /// Codex enforces policy with its own OS sandbox; it never asks, so `.research` means
@@ -149,8 +216,8 @@ public final class ClaudeCodeProvider: ModelProvider {
     public func generate(_ request: GenerationRequest) async throws -> String {
         let tools = request.tools
         let cwd = tools?.workspace ?? ProcessRunner.scratchDirectory()
-        var args = ["-p", "--output-format", "stream-json", "--verbose", "--json-schema", EditPlanSchema.json,
-                    "--system-prompt", request.system]
+        var args = ["-p", "--output-format", "stream-json", "--verbose", "--system-prompt", request.system]
+        args += Self.schemaArguments(request.outputSchema)
         args += Self.policyArguments(tools?.policy ?? .off)
         if let m = request.model, !m.isEmpty { args += ["--model", m] }
         let emit = request.agent?.onEvent
@@ -160,6 +227,10 @@ public final class ClaudeCodeProvider: ModelProvider {
         if Task.isCancelled { throw CancellationError() }
         let last = r.stdout.split(separator: "\n").last { $0.contains("\"type\":\"result\"") }.map(String.init) ?? r.stdout
         return try Self.extract(stdout: last, status: r.status, stderr: r.stderr)
+    }
+
+    static func schemaArguments(_ schema: String?) -> [String] {
+        schema.map { ["--json-schema", $0] } ?? []
     }
 
     /// Claude Code can't ask Margins mid-run in print mode, so `.research` pre-approves

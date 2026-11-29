@@ -32,8 +32,8 @@ import json, sys
 # Known non-secret identifiers/test fixtures flagged by desloppify's secret-name heuristic.
 ALLOWED_SECURITY = {
     ("Sources/Margins/SyncController.swift", "Hardcoded secret in variable 'clientSecretAccount'"),
-    ("Tests/MarginsSelfTest/OAuthTests.swift", "Hardcoded secret in variable 'clientSecret'"),
-    ("Tests/MarginsSelfTest/SyncTests.swift", "Hardcoded secret in variable 'newStartPageToken'"),
+    ("Tests/MarginsSelfTest/main.swift", "Hardcoded secret in variable 'clientSecret'"),
+    ("Tests/MarginsSelfTest/main.swift", "Hardcoded secret in variable 'newStartPageToken'"),
 }
 # Expected noise for <script>-loaded browser files without ES module imports.
 IGNORED_JS_DETECTORS = {"orphaned", "test_coverage", "stale_exclude"}
