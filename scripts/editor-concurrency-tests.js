@@ -1,4 +1,5 @@
 // Runs in the real WebKit editor; no provider request is made.
+(async () => {
 const api = window.margins, doc = document.querySelector('#doc'), A = window.MarginsAnnotations;
 const passed = [];
 const assert = (value, message) => { if (!value) throw new Error(message); passed.push(message); };
@@ -138,3 +139,4 @@ caret(doc.lastElementChild); type(' Legacy caller.'); before = api.html();
 unchangedAfterConflict(api.applyEdits(1, [replace(ids[0], 'Legacy stale result.')], false, {expectedRevision: snapshot.revision}), before,
   'Callers without block snapshots retain strict revision protection');
 return {passed: passed.length, checks: passed};
+})();

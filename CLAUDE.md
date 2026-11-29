@@ -7,3 +7,9 @@ Before finishing any change, run:
 ```sh
 scripts/check.sh --diff
 ```
+
+To run the full-repo `desloppify` gate before pushing:
+
+```sh
+scripts/check-slop.sh
+```

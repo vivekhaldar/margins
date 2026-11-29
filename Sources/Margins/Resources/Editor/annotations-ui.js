@@ -60,38 +60,37 @@
     schedulePaint();
   }
   function schedulePaint() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); }
-  function paint() {
-    syncState();
-    const nComments = asArray(state.comments).length, nRuns = new Set(attributedSpans().map(s => s.runId)).size;
-    count.textContent = nComments + nRuns ? '(' + (nComments + nRuns) + ')' : '';
-    if (!enabled) { layer.hidden = true; highlights.replaceChildren(); markers.replaceChildren(); rectangles = []; return; }
-    layer.hidden = false;
-    const sr = scroll.getBoundingClientRect(), dr = doc.getBoundingClientRect();
-    const offsetX = -sr.left + scroll.scrollLeft, offsetY = -sr.top + scroll.scrollTop;
-    const hf = document.createDocumentFragment(), mf = document.createDocumentFragment(), anchors = [];
-    const blockBounds = new Map(Array.from(doc.children).map(block => [block.dataset.bid, block.getBoundingClientRect()]));
-    const visible = item => {
-      const start = item.kind === 'run' ? item.value.blockId : item.value.anchor && item.value.anchor.start && item.value.anchor.start.blockId;
-      const end = item.kind === 'run' ? start : item.value.anchor && item.value.anchor.end && item.value.anchor.end.blockId;
-      const a = blockBounds.get(start), b = blockBounds.get(end);
-      return !a || !b || Math.max(a.bottom, b.bottom) >= sr.top - 60 && Math.min(a.top, b.top) <= sr.bottom + 60;
-    };
+  function itemAnchorId(item) {
+    return item.kind === 'run' ? item.value.runId : item.value.id;
+  }
+  function isItemVisible(item, blockBounds, sr) {
+    const start = item.kind === 'run' ? item.value.blockId : item.value.anchor?.start?.blockId;
+    const end = item.kind === 'run' ? start : item.value.anchor?.end?.blockId;
+    const a = blockBounds.get(start), b = blockBounds.get(end);
+    return !a || !b || Math.max(a.bottom, b.bottom) >= sr.top - 60 && Math.min(a.top, b.top) <= sr.bottom + 60;
+  }
+  function buildHighlightElements(items, blockBounds, sr, offsetX, offsetY) {
+    const hf = document.createDocumentFragment(), anchors = [];
     rectangles = [];
-    const items = attributedSpans().map(value => ({ kind: 'run', value }))
-      .concat(asArray(state.comments).filter(c => !c.detached && !c.resolved).map(value => ({ kind: 'comment', value })));
     for (const item of items) {
-      if (!visible(item)) continue;
+      if (!isItemVisible(item, blockBounds, sr)) continue;
       const rects = rectsFor(item).filter(r => r.bottom >= sr.top - 60 && r.top <= sr.bottom + 60);
       if (!rects.length) continue;
-      const key = item.kind === 'run' ? 'run:' + item.value.runId : 'comment:' + item.value.id;
+      const id = itemAnchorId(item), key = item.kind + ':' + id;
+      const cls = 'annotation-highlight ' + (item.kind === 'run'
+        ? 'annotation-attribution' + (item.value.origin === 'uncertain' ? ' annotation-uncertain' : '')
+        : 'annotation-comment-line');
       for (const r of rects) {
-        const el = node('div', 'annotation-highlight ' + (item.kind === 'run' ? 'annotation-attribution' + (item.value.origin === 'uncertain' ? ' annotation-uncertain' : '') : 'annotation-comment-line'));
+        const el = node('div', cls);
         Object.assign(el.style, { left: r.left + offsetX + 'px', top: r.top + offsetY + 'px', width: r.width + 'px', height: r.height + 'px' });
         hf.append(el);
-        rectangles.push({ rect: r, kind: item.kind, id: item.kind === 'run' ? item.value.runId : item.value.id, key });
+        rectangles.push({ rect: r, kind: item.kind, id, key });
       }
-      anchors.push({ y: rects[0].top + offsetY, key, kind: item.kind, id: item.kind === 'run' ? item.value.runId : item.value.id, uncertain: item.value.origin === 'uncertain' });
+      anchors.push({ y: rects[0].top + offsetY, key, kind: item.kind, id, uncertain: item.value.origin === 'uncertain' });
     }
+    return { hf, anchors };
+  }
+  function buildMarkerElements(anchors, dr, offsetX) {
     // Nearby range starts share one marker. Counts refer to unique contributions and threads.
     anchors.sort((a, b) => a.y - b.y);
     const groups = [];
@@ -101,6 +100,7 @@
       const existing = group.items.find(item => item.key === anchor.key);
       if (!existing) group.items.push(anchor); else if (anchor.uncertain) existing.uncertain = true;
     }
+    const mf = document.createDocumentFragment();
     let previousBottom = -Infinity;
     const gutter = Math.min(scroll.clientWidth - 78, dr.right + offsetX + 7);
     for (const group of groups) {
@@ -109,12 +109,27 @@
       const uncertain = group.items.some(i => i.uncertain);
       const label = [runs ? (uncertain ? 'AI? ' : 'AI ') + runs : '', comments ? 'C ' + comments : ''].filter(Boolean).join(' · ');
       const el = button(label, () => showGroup(group.items, el), 'annotation-marker');
-      el.setAttribute('aria-label', [runs ? runs + ' agent contribution' + (runs > 1 ? 's' : '') : '', comments ? comments + ' comment thread' + (comments > 1 ? 's' : '') : ''].filter(Boolean).join(', '));
-      if (uncertain) el.setAttribute('aria-label', el.getAttribute('aria-label') + '. Agent revised; exact span uncertain.');
-      el.title = el.getAttribute('aria-label');
+      let aria = [runs ? runs + ' agent contribution' + (runs > 1 ? 's' : '') : '', comments ? comments + ' comment thread' + (comments > 1 ? 's' : '') : ''].filter(Boolean).join(', ');
+      if (uncertain) aria += '. Agent revised; exact span uncertain.';
+      el.setAttribute('aria-label', aria); el.title = aria;
       Object.assign(el.style, { left: Math.max(6, gutter) + 'px', top: y + 'px' }); mf.append(el);
     }
-    highlights.replaceChildren(hf); markers.replaceChildren(mf);
+    return mf;
+  }
+  function paint() {
+    syncState();
+    const nComments = asArray(state.comments).length, nRuns = new Set(attributedSpans().map(s => s.runId)).size;
+    count.textContent = nComments + nRuns ? '(' + (nComments + nRuns) + ')' : '';
+    if (!enabled) { layer.hidden = true; highlights.replaceChildren(); markers.replaceChildren(); rectangles = []; return; }
+    layer.hidden = false;
+    const sr = scroll.getBoundingClientRect(), dr = doc.getBoundingClientRect();
+    const offsetX = -sr.left + scroll.scrollLeft, offsetY = -sr.top + scroll.scrollTop;
+    const blockBounds = new Map(Array.from(doc.children).map(block => [block.dataset.bid, block.getBoundingClientRect()]));
+    const items = attributedSpans().map(value => ({ kind: 'run', value }))
+      .concat(asArray(state.comments).filter(c => !c.detached && !c.resolved).map(value => ({ kind: 'comment', value })));
+    const { hf, anchors } = buildHighlightElements(items, blockBounds, sr, offsetX, offsetY);
+    highlights.replaceChildren(hf);
+    markers.replaceChildren(buildMarkerElements(anchors, dr, offsetX));
   }
   function place(anchor) {
     const headerBottom = $('formatbar').getBoundingClientRect().bottom;
@@ -209,25 +224,7 @@
       if (replacement) replacement.focus({ preventScroll: true });
     }
   }
-  function renderRun(run) {
-    if (view && spansFor(view.id).some(span => span.origin === 'uncertain')) paragraph('Agent revised; exact span uncertain.', 'annotation-uncertain-label');
-    if (!run) { paragraph('Details were not recorded for this agent contribution.', 'annotation-hint'); return; }
-    const meta = node('div', 'annotation-meta');
-    const providerModel = [trim(run.provider) || 'Provider not recorded', trim(run.model) || 'Model not recorded'].join(' · ');
-    meta.append(node('span', '', providerModel));
-    if (run.createdAt) meta.append(node('time', '', date(run.createdAt)));
-    if (run.status) meta.append(node('span', 'annotation-badge', text(run.status)));
-    content.append(meta);
-    const instruction = section('Original instruction'); instruction.append(node('p', 'annotation-preserve', run.instruction || run.text || 'Instruction was not recorded.'));
-    if (trim(run.refinement)) { const s = section('This refinement'); s.append(node('p', 'annotation-preserve', text(run.refinement))); }
-    if (trim(run.summary)) { const s = section('Summary'); s.append(node('p', 'annotation-preserve', text(run.summary))); }
-    const notes = asArray(run.notes).filter(Boolean);
-    if (notes.length) { const s = section('Notes'); const ul = node('ul'); notes.forEach(note => ul.append(node('li', '', text(note)))); s.append(ul); }
-    const refinements = asArray(run.refinements);
-    if (refinements.length) {
-      const s = section('Refinement history'); const ol = node('ol');
-      refinements.forEach(refinement => { const li = node('li', '', typeof refinement === 'string' ? refinement : refinement.text || refinement.instruction || ''); if (refinement.at || refinement.createdAt) li.append(node('span', 'annotation-date', date(refinement.at || refinement.createdAt))); ol.append(li); }); s.append(ol);
-    }
+  function renderRunSteps(run) {
     const steps = asArray(run.steps || run.toolSteps);
     const activity = section('Recorded tool activity');
     activity.append(node('p', 'annotation-hint', steps.length ? 'Only recorded activity is shown.' : 'No tool activity was recorded for this run.'));
@@ -241,6 +238,35 @@
       if (trim(step.detail)) details.append(node('pre', '', text(step.detail)));
       activity.append(details);
     });
+  }
+  function renderRunLists(run) {
+    const notes = asArray(run.notes).filter(Boolean);
+    if (notes.length) { const s = section('Notes'); const ul = node('ul'); notes.forEach(note => ul.append(node('li', '', text(note)))); s.append(ul); }
+    const refinements = asArray(run.refinements);
+    if (refinements.length) {
+      const s = section('Refinement history'); const ol = node('ol');
+      refinements.forEach(refinement => {
+        const li = node('li', '', typeof refinement === 'string' ? refinement : refinement.text || refinement.instruction || '');
+        if (refinement.at || refinement.createdAt) li.append(node('span', 'annotation-date', date(refinement.at || refinement.createdAt)));
+        ol.append(li);
+      });
+      s.append(ol);
+    }
+  }
+  function renderRun(run) {
+    if (view && spansFor(view.id).some(span => span.origin === 'uncertain')) paragraph('Agent revised; exact span uncertain.', 'annotation-uncertain-label');
+    if (!run) { paragraph('Details were not recorded for this agent contribution.', 'annotation-hint'); return; }
+    const meta = node('div', 'annotation-meta');
+    const providerModel = [trim(run.provider) || 'Provider not recorded', trim(run.model) || 'Model not recorded'].join(' · ');
+    meta.append(node('span', '', providerModel));
+    if (run.createdAt) meta.append(node('time', '', date(run.createdAt)));
+    if (run.status) meta.append(node('span', 'annotation-badge', text(run.status)));
+    content.append(meta);
+    const instruction = section('Original instruction'); instruction.append(node('p', 'annotation-preserve', run.instruction || run.text || 'Instruction was not recorded.'));
+    if (trim(run.refinement)) { const s = section('This refinement'); s.append(node('p', 'annotation-preserve', text(run.refinement))); }
+    if (trim(run.summary)) { const s = section('Summary'); s.append(node('p', 'annotation-preserve', text(run.summary))); }
+    renderRunLists(run);
+    renderRunSteps(run);
     const files = asArray(run.files || run.changedFiles);
     if (files.length) { const s = section('Changed project files'); const ul = node('ul', 'annotation-files'); files.forEach(file => ul.append(node('li', '', typeof file === 'string' ? file : file.path || file.name || ''))); s.append(ul); }
     const actions = node('div', 'annotation-actions');
@@ -264,17 +290,7 @@
     if (doc.classList.contains('ro')) actions.querySelectorAll('button').forEach(el => { el.disabled = true; });
     return actions;
   }
-  function renderComment(comment) {
-    if (!comment) { paragraph('This comment has been deleted.'); return; }
-    const meta = node('div', 'annotation-meta');
-    const readOnly = doc.classList.contains('ro');
-    meta.append(node('span', 'annotation-badge', comment.resolved ? 'Resolved' : 'Open'));
-    if (comment.detached) meta.append(node('span', 'annotation-badge', 'Detached'));
-    if (comment.createdAt) meta.append(node('time', '', date(comment.createdAt))); content.append(meta);
-    if (readOnly) paragraph('History preview · comments are read only.', 'annotation-hint');
-    quote(comment.quote || (comment.anchor && (comment.anchor.quote || comment.anchor.text)));
-    if (comment.detached) paragraph('The passage was removed or could not be located. Select a passage, then reattach this thread.', 'annotation-hint');
-    const body = node('div', 'annotation-message'); body.append(node('strong', '', 'You'), node('p', 'annotation-preserve', comment.body || '')); content.append(body, commentActions(comment));
+  function renderCommentReplies(comment, readOnly) {
     for (const reply of asArray(comment.replies)) {
       const message = node('div', 'annotation-message annotation-reply');
       const head = node('div', 'annotation-meta'); head.append(node('strong', '', 'You'));
@@ -286,6 +302,8 @@
       if (readOnly) actions.querySelectorAll('button').forEach(el => { el.disabled = true; });
       message.append(actions); content.append(message);
     }
+  }
+  function renderCommentThreadActions(comment, readOnly) {
     const actions = node('div', 'annotation-actions annotation-thread-actions');
     actions.append(button('Ask agent about this', () => { close(false); window.editorAskAboutAnnotation(comment.id); }));
     const selected = getSelection() || selection;
@@ -298,7 +316,21 @@
     reattach.title = readOnly ? 'History preview is read only' : reattach.disabled ? 'Select a passage in the document first' : 'Move this thread to the selected passage';
     actions.append(reattach); content.append(actions);
     if (readOnly) actions.querySelectorAll('button').forEach(el => { el.disabled = true; });
-    else formEditor({ label: 'Reply', placeholder: 'Write a reply…', rows: 2, save: 'Add reply', cancel: () => close(), submit: body => { engine().replyComment(comment.id, body); syncState(); renderCard(); announce('Reply added.'); } });
+  }
+  function renderComment(comment) {
+    if (!comment) { paragraph('This comment has been deleted.'); return; }
+    const meta = node('div', 'annotation-meta');
+    const readOnly = doc.classList.contains('ro');
+    meta.append(node('span', 'annotation-badge', comment.resolved ? 'Resolved' : 'Open'));
+    if (comment.detached) meta.append(node('span', 'annotation-badge', 'Detached'));
+    if (comment.createdAt) meta.append(node('time', '', date(comment.createdAt))); content.append(meta);
+    if (readOnly) paragraph('History preview · comments are read only.', 'annotation-hint');
+    quote(comment.quote || (comment.anchor && (comment.anchor.quote || comment.anchor.text)));
+    if (comment.detached) paragraph('The passage was removed or could not be located. Select a passage, then reattach this thread.', 'annotation-hint');
+    const body = node('div', 'annotation-message'); body.append(node('strong', '', 'You'), node('p', 'annotation-preserve', comment.body || '')); content.append(body, commentActions(comment));
+    renderCommentReplies(comment, readOnly);
+    renderCommentThreadActions(comment, readOnly);
+    if (!readOnly) formEditor({ label: 'Reply', placeholder: 'Write a reply…', rows: 2, save: 'Add reply', cancel: () => close(), submit: body => { engine().replyComment(comment.id, body); syncState(); renderCard(); announce('Reply added.'); } });
   }
   function editMessage(comment, reply) {
     content.replaceChildren(); title.textContent = reply ? 'Edit reply' : 'Edit comment';
@@ -401,18 +433,31 @@
       const reattach = Array.from(content.querySelectorAll('button')).find(el => el.textContent === 'Reattach to selection'); if (reattach) reattach.disabled = !selected;
     }
   });
-  document.addEventListener('margins-annotations-changed', event => {
-    const changed = event.detail && event.detail.state && (event.detail.state.revision !== state.revision || event.detail.text !== state.text || event.detail.selection === null);
-    const runChanged = view && view.kind === 'run' && event.detail && event.detail.state && JSON.stringify(runById(view.id)) !== JSON.stringify(asArray(event.detail.state.runs).find(run => text(run.id) === text(view.id)));
-    if (event.detail && (event.detail.selection === null || event.detail.text !== state.text)) selection = null;
-    if (event.detail && event.detail.state) state = event.detail.state;
+  function activeRunChanged(detail) {
+    if (!view || view.kind !== 'run' || !detail?.state) return false;
+    const nextRun = asArray(detail.state.runs).find(run => text(run.id) === text(view.id));
+    return JSON.stringify(runById(view.id)) !== JSON.stringify(nextRun);
+  }
+  function didStateChange(detail) {
+    const nextState = detail?.state;
+    if (!nextState) return false;
+    return nextState.revision !== state.revision || detail.text !== state.text || detail.selection === null;
+  }
+  function isTypingInCard() {
+    const activeEl = document.activeElement;
+    return Boolean(activeEl && content.contains(activeEl) && activeEl.matches('input,textarea'));
+  }
+  function handleAnnotationsChanged(detail) {
+    const changed = didStateChange(detail);
+    const runChanged = activeRunChanged(detail);
+    if (detail && (detail.selection === null || detail.text !== state.text)) selection = null;
+    if (detail?.state) state = detail.state;
     if (changed) schedulePaint();
-    if (view && view.kind === 'comment' && !commentById(view.id)) close(false);
-    const typing = document.activeElement && content.contains(document.activeElement) && document.activeElement.matches('input,textarea');
-    if (view && view.kind === 'comment' && changed && !typing) renderCard();
-    else if (view && view.kind === 'list' && changed && !typing) renderCard();
-    else if (runChanged) renderCard();
-  });
+    if (view?.kind === 'comment' && !commentById(view.id)) close(false);
+    const refreshableView = view?.kind === 'comment' || view?.kind === 'list';
+    if ((changed && !isTypingInCard() && refreshableView) || runChanged) renderCard();
+  }
+  document.addEventListener('margins-annotations-changed', event => handleAnnotationsChanged(event.detail));
   scroll.addEventListener('scroll', schedulePaint, { passive: true });
   window.addEventListener('resize', () => { schedulePaint(); if (!card.hidden) place(); });
   if (window.ResizeObserver) { const observer = new ResizeObserver(schedulePaint); observer.observe(doc); observer.observe($('formatbar')); }

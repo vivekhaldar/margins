@@ -1,5 +1,5 @@
 // Runs inside the actual editor WKWebView. This fixture never calls an AI service.
-return await (async () => {
+(async () => {
   const api = window.margins, A = window.MarginsAnnotations, doc = document.querySelector('#doc');
   const passed = [];
   const asyncErrors = []; window.addEventListener("error",event=>asyncErrors.push(event.message));

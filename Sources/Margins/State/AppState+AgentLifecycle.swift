@@ -2,268 +2,11 @@ import Foundation
 import MarginsCore
 
 extension AppState {
-    // MARK: - Instructions
-
-    var busy: Bool { inFlight > 0 }
-
-    func submit(_ raw: String, paragraphBlockID: String? = nil) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        guard let config = activeProvider else { lastError = "Choose a model provider."; return }
-        prepareForDocumentInstruction()
-        let step = doc.nextStep
-        doc.nextStep += 1
-        doc.intents.append(Intent(step: step, text: text, provider: label(config)))
-        let documentID = documentSessionID
-        let runID = beginRun(step: step, config: config)
-        inFlight += 1
-        running[step] = Task {
-            defer { finish(step, documentID: documentID) }
-            if let paragraphBlockID { await editor.setParagraphWorking(step: step, blockID: paragraphBlockID) }
-            do {
-                try Task.checkCancellation()
-                let provider = try provider(for: config)
-                let sources = await fetchSources(for: text, step: step)
-                try Task.checkCancellation()
-                guard documentSessionID == documentID else { return }
-                let snapshot = try await instructionBlocks()
-                guard documentSessionID == documentID else { return }
-                if let paragraphBlockID, !snapshot.blocks.contains(where: { $0.id == paragraphBlockID }) {
-                    throw ProviderError.protocolError("The prompt paragraph is no longer in the document. Try again from its current location.")
-                }
-                let agent = agentContext(step: step, kind: config.kind)
-                let prompt: String
-                if let paragraphBlockID {
-                    prompt = PromptBuilder.paragraphPrompt(blocks: forPrompt(snapshot.blocks), blockId: paragraphBlockID,
-                                                           instruction: text, sources: sources)
-                } else {
-                    prompt = PromptBuilder.editPrompt(blocks: forPrompt(snapshot.blocks), instruction: text,
-                                                      focus: snapshot.focus, sources: sources)
-                }
-                let request = GenerationRequest(
-                    system: PromptBuilder.system(tools: agent),
-                    prompt: prompt,
-                    model: config.model.isEmpty ? nil : config.model, agent: agent, reasoningEffort: config.reasoningEffort)
-                let before = await projectSnapshot(agent)
-                let plan: EditPlan
-                do { plan = try await provider.editPlan(request) } catch { await recordProjectChanges(before, step: step, session: documentID); throw error }
-                await recordProjectChanges(before, step: step, session: documentID)
-                try Task.checkCancellation()
-                guard documentSessionID == documentID else { return }
-                if paragraphBlockID != nil && plan.edits.isEmpty {
-                    throw ProviderError.protocolError("The agent returned no document update. Retry the paragraph prompt.")
-                }
-                let edits = plan.edits.map { e -> EditOp in var e = e; e.html = doc.internalizeImages(e.html); return e }
-                let result = try await editor.apply(step: step, edits: edits, direct: false,
-                                                    runID: runID, expectedRevision: snapshot.revision, blockStates: snapshot.blockStates)
-                guard documentSessionID == documentID else { return }
-                updateIntent(step) {
-                    $0.summary = plan.summary
-                    let reply = plan.reply.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !reply.isEmpty { $0.reply = reply }
-                    $0.notes = plan.notes
-                    if !result.missing.isEmpty {
-                        $0.notes.append("Ignored edits to unknown blocks: \(result.missing.joined(separator: ", "))")
-                    }
-                    $0.status = result.changes == 0 ? .done : .pending
-                    if plan.edits.isEmpty && $0.notes.isEmpty && ($0.reply ?? "").isEmpty && ($0.files ?? []).isEmpty {
-                        $0.notes = ["No changes were needed."]
-                    }
-                }
-                let slug = plan.slug.isEmpty ? String(text.prefix(48)) : plan.slug
-                finishRun(runID, summary: plan.summary, notes: plan.notes)
-                doc.snapshot(html: result.html, slug: slug, author: .agent, detail: text, annotations: result.annotations)
-                scheduleSave()
-            } catch is CancellationError {
-                guard documentSessionID == documentID else { return }
-                updateIntent(step) { $0.status = .failed; $0.error = "Stopped." }
-                scheduleSave()
-            } catch {
-                guard documentSessionID == documentID else { return }
-                updateIntent(step) { $0.status = .failed; $0.error = Task.isCancelled ? "Stopped." : error.localizedDescription }
-                scheduleSave()
-            }
-            if paragraphBlockID != nil { await editor.setParagraphWorking(step: step, blockID: nil) }
-        }
-    }
-
-    // MARK: - Inline Discussion
-
-    /// One message in an inline thread about a selected passage. The agent may answer, edit the
-    /// selection (as tracked changes for this message's step), or both.
-    func discuss(thread: UUID, quote rawQuote: String, focus rawFocus: [String], anchor rawAnchor: String, message raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        guard let config = activeProvider else { lastError = "Choose a model provider."; return }
-        prepareForDocumentInstruction()
-        let prior = doc.intents.filter { $0.kind == .instruction && $0.thread == thread }
-        let quote = prior.first?.quote ?? rawQuote
-        let focus = prior.first?.focus ?? rawFocus
-        let anchor = prior.first?.anchor ?? rawAnchor
-        let history = prior.map { p in
-            PromptBuilder.ThreadTurn(message: p.text,
-                                     reply: p.reply ?? p.error.map { "(no answer: \($0))" } ?? "",
-                                     changed: p.status == .pending || p.status == .reviewed ? p.summary : "")
-        }
-        let step = doc.nextStep
-        doc.nextStep += 1
-        var intent = Intent(step: step, text: text, provider: label(config))
-        intent.thread = thread
-        intent.quote = quote
-        intent.focus = focus
-        intent.anchor = anchor
-        doc.intents.append(intent)
-        let documentID = documentSessionID
-        let runID = beginRun(step: step, config: config)
-        inFlight += 1
-        running[step] = Task {
-            defer { finish(step, documentID: documentID) }
-            do {
-                let provider = try provider(for: config)
-                let sources = await fetchSources(for: text, step: step)
-                try Task.checkCancellation()
-                guard documentSessionID == documentID else { return }
-                let snapshot = try await instructionBlocks()
-                guard documentSessionID == documentID else { return }
-                let live = focus.filter { id in snapshot.blocks.contains { $0.id == id } }
-                let agent = agentContext(step: step, kind: config.kind)
-                let request = GenerationRequest(
-                    system: PromptBuilder.system(tools: agent),
-                    prompt: PromptBuilder.discussPrompt(blocks: forPrompt(snapshot.blocks), focus: live.isEmpty ? focus : live,
-                                                        quote: quote, history: history, message: text, sources: sources),
-                    model: config.model.isEmpty ? nil : config.model, agent: agent, reasoningEffort: config.reasoningEffort)
-                let before = await projectSnapshot(agent)
-                let plan: EditPlan
-                do { plan = try await provider.editPlan(request) } catch { await recordProjectChanges(before, step: step, session: documentID); throw error }
-                await recordProjectChanges(before, step: step, session: documentID)
-                try Task.checkCancellation()
-                guard documentSessionID == documentID else { return }
-                var result: EditorBridge.ApplyResult?
-                if !plan.edits.isEmpty {
-                    let edits = plan.edits.map { e -> EditOp in var e = e; e.html = doc.internalizeImages(e.html); return e }
-                    result = try await editor.apply(step: step, edits: edits, direct: false,
-                                                    runID: runID, expectedRevision: snapshot.revision, blockStates: snapshot.blockStates)
-                    guard documentSessionID == documentID else { return }
-                }
-                let changed = (result?.changes ?? 0) > 0
-                updateIntent(step) {
-                    $0.reply = plan.reply.trimmingCharacters(in: .whitespacesAndNewlines)
-                    $0.summary = changed ? plan.summary : ""
-                    $0.notes = plan.notes
-                    if let missing = result?.missing, !missing.isEmpty {
-                        $0.notes.append("Ignored edits to unknown blocks: \(missing.joined(separator: ", "))")
-                    }
-                    if ($0.reply ?? "").isEmpty && !changed {
-                        $0.reply = plan.summary.isEmpty ? "No changes needed." : plan.summary
-                    }
-                    $0.status = changed ? .pending : .done
-                }
-                finishRun(runID, summary: plan.summary, notes: plan.notes)
-                if let result, changed {
-                    let slug = plan.slug.isEmpty ? String(text.prefix(48)) : plan.slug
-                    doc.snapshot(html: result.html, slug: slug, author: .agent, detail: "On “\(quote.prefix(60))”: \(text)", annotations: result.annotations)
-                }
-                scheduleSave()
-            } catch is CancellationError {
-                guard documentSessionID == documentID else { return }
-                updateIntent(step) { $0.status = .failed; $0.error = "Stopped." }
-                scheduleSave()
-            } catch {
-                guard documentSessionID == documentID else { return }
-                updateIntent(step) { $0.status = .failed; $0.error = Task.isCancelled ? "Stopped." : error.localizedDescription }
-                scheduleSave()
-            }
-        }
-    }
-
-    func openThread(_ id: UUID) {
-        previewing = nil
-        Task {
-            await editor.endPreview()
-            await pushThreads()
-            await editor.openThread(id)
-        }
-    }
-
-    /// Threads change with intents, pending counts, live activity and permission prompts; coalesce pushes.
-    func scheduleThreads() {
-        guard threadsPush == nil else { return }
-        threadsPush = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 120_000_000)
-            guard let self else { return }
-            self.threadsPush = nil
-            await self.pushThreads()
-        }
-    }
-
-    private func pushThreads() async {
-        await editor.ready()
-        let session = documentSessionID
-        let runs = previewing?.annotationRuns ?? doc.annotationRuns
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
-        enc.outputFormatting = [.sortedKeys]
-        if let data = try? enc.encode(runs), let json = String(data: data, encoding: .utf8), json != lastRunsJSON {
-            lastRunsJSON = json
-            await editor.setAnnotationRuns(runs, availableIntentIDs: Set(doc.intents.map(\.id)))
-        }
-        guard documentSessionID == session else { return }
-        let list = threadPayload()
-        guard let data = try? JSONSerialization.data(withJSONObject: list, options: [.sortedKeys]),
-              let json = String(data: data, encoding: .utf8), json != lastThreadsJSON else { return }
-        lastThreadsJSON = json
-        await editor.setThreads(list)
-    }
-
-    private func threadPayload() -> [[String: Any]] {
-        var order: [UUID] = []
-        var groups: [UUID: [Intent]] = [:]
-        for i in doc.intents where i.kind == .instruction {
-            guard let t = i.thread else { continue }
-            if groups[t] == nil { order.append(t) }
-            groups[t, default: []].append(i)
-        }
-        return order.map { id in
-            let items = groups[id] ?? []
-            let first = items.first
-            return [
-                "id": id.uuidString.lowercased(),
-                "quote": first?.quote ?? "",
-                "anchor": first?.anchor ?? "",
-                "focus": first?.focus ?? [],
-                "messages": items.map { m -> [String: Any] in
-                    [
-                        "step": m.step,
-                        "text": m.text,
-                        "status": m.status.rawValue,
-                        "reply": m.reply ?? "",
-                        "summary": m.summary,
-                        "notes": m.notes,
-                        "files": m.files ?? [], "cloud": CloudBackend.isCloudProvider(m.provider),
-                        "changes": pending.byStep[m.step] ?? 0,
-                        "error": m.error ?? "",
-                        "waiting": permissionAsks[m.step] != nil,
-                        "activity": m.status == .working ? activity(m) : "",
-                    ]
-                },
-            ]
-        }
-    }
-
-    /// One line describing what the agent is doing right now.
-    private func activity(_ m: Intent) -> String {
-        if let s = m.steps?.last(where: { $0.status == .running }), !s.title.isEmpty { return s.title }
-        if let t = liveThought[m.step]?.split(whereSeparator: \.isNewline).last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) {
-            return String(t.trimmingCharacters(in: .whitespaces).suffix(140))
-        }
-        return m.cloudActivity ?? "Thinking…"
-    }
-
     // MARK: - Agent Lifecycle
 
     /// Fetch what agents can't reliably get themselves (YouTube transcripts), shown as steps on the card.
     /// Failures are recorded on the step; the agent still runs and may find another way.
-    private func fetchSources(for text: String, step: Int) async -> [SourceMaterial] {
+    func fetchSources(for text: String, step: Int) async -> [SourceMaterial] {
         let session = documentSessionID
         var out: [SourceMaterial] = []
         for id in YouTube.videoIDs(in: text) {
@@ -291,7 +34,7 @@ extension AppState {
 
     /// Agent context for one instruction: tool policy, the document's workspace, and callbacks
     /// that stream tool calls onto the instruction card. Nil when tools are off or unsupported.
-    private func agentContext(step: Int, kind: ProviderKind) -> AgentContext? {
+    func agentContext(step: Int, kind: ProviderKind) -> AgentContext? {
         guard toolPolicy != .off, kind.supportsTools else { return nil }
         updateIntent(step) { if $0.steps == nil { $0.steps = [] } }
         let project = projectURL
@@ -318,7 +61,7 @@ extension AppState {
             })
     }
 
-    private func apply(_ event: AgentEvent, step: Int) {
+    func apply(_ event: AgentEvent, step: Int) {
         switch event {
         case .thought(let chunk):
             // Thoughts stream in chunks; show what the agent has said since its last tool call.
@@ -373,7 +116,7 @@ extension AppState {
 
     func stopAll() { running.keys.forEach(stop(step:)); cancelCloudPolling(); cancelSemanticZoom() }
 
-    private func finish(_ step: Int, documentID: UUID) {
+    func finish(_ step: Int, documentID: UUID) {
         guard documentSessionID == documentID else { return }
         answerPermission(step: step, .deny)
         running[step] = nil
@@ -397,7 +140,7 @@ extension AppState {
         inFlight = max(0, inFlight - 1); scheduleSave()
     }
 
-    private func beginRun(step: Int, config: ProviderConfig, refinement: String? = nil) -> UUID {
+    func beginRun(step: Int, config: ProviderConfig, refinement: String? = nil) -> UUID {
         prepareAgentNotifications()
         let intent = doc.intents.first { $0.kind == .instruction && $0.step == step }!
         let parent = refinement == nil ? nil : doc.annotationRuns.last(where: { $0.intentId == intent.id && $0.status != "failed" })?.id
@@ -410,7 +153,7 @@ extension AppState {
         return run.id
     }
 
-    private func finishRun(_ id: UUID, summary: String, notes: [String]) {
+    func finishRun(_ id: UUID, summary: String, notes: [String]) {
         guard let index = doc.annotationRuns.firstIndex(where: { $0.id == id }) else { return }
         let intent = doc.intents.first { $0.id == doc.annotationRuns[index].intentId }
         doc.annotationRuns[index].summary = summary
@@ -499,12 +242,7 @@ extension AppState {
                                                            proposed: ctx.proposed, originalInstruction: prior?.text ?? "",
                                                            refinement: instruction),
                         model: config.model.isEmpty ? nil : config.model, agent: agent, reasoningEffort: config.reasoningEffort)
-                    let before = await projectSnapshot(agent)
-                    let plan: EditPlan
-                    do { plan = try await provider.editPlan(request) }
-                    catch { await recordProjectChanges(before, step: ctx.step, session: documentID); throw error }
-                    await recordProjectChanges(before, step: ctx.step, session: documentID)
-                    try Task.checkCancellation()
+                    let plan = try await executeEditPlan(provider, request: request, agent: agent, step: ctx.step, session: documentID)
                     guard documentSessionID == documentID else { return }
                     guard let edit = plan.edits.first(where: { $0.blockId == ctx.blockId }) ?? plan.edits.first else {
                         throw ProviderError.protocolError("The model returned no refinement.")
@@ -536,8 +274,21 @@ extension AppState {
         }
     }
 
+    func executeEditPlan(
+        _ provider: any ModelProvider, request: GenerationRequest,
+        agent: AgentContext?, step: Int, session: UUID
+    ) async throws -> EditPlan {
+        let before = await projectSnapshot(agent)
+        let plan: EditPlan
+        do { plan = try await provider.editPlan(request) }
+        catch { await recordProjectChanges(before, step: step, session: session); throw error }
+        await recordProjectChanges(before, step: step, session: session)
+        try Task.checkCancellation()
+        return plan
+    }
+
     /// Blocks as the model should see them: stored SVG diagrams expanded back to inline `<svg>`.
-    private func forPrompt(_ blocks: [Block]) -> [Block] {
+    func forPrompt(_ blocks: [Block]) -> [Block] {
         blocks.map { Block(id: $0.id, html: doc.expandSVGForPrompt($0.html), pending: $0.pending) }
     }
 
@@ -556,7 +307,7 @@ extension AppState {
         body(&doc.intents[i])
     }
 
-    private func label(_ c: ProviderConfig) -> String {
+    func label(_ c: ProviderConfig) -> String {
         c.model.isEmpty ? c.name : "\(c.name) · \(c.model)"
     }
 }

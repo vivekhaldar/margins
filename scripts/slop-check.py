@@ -21,15 +21,10 @@ MAX_FILE_LINES = 500
 MAX_FUNCTION_LINES = 80
 
 # Existing files/functions grandfathered at their current size so they cannot grow further.
-LEGACY_FILE_LINE_LIMITS = {
-    "Sources/Margins/AppState+Agent.swift": 562,
-    "Sources/Margins/Resources/Editor/annotations.js": 614,
-    "Sources/Margins/Resources/Editor/editor.js": 1547,
-}
+LEGACY_FILE_LINE_LIMITS = {}
 
 LEGACY_FUNCTION_LINE_LIMITS = {
-    ("Sources/Margins/AppState+Agent.swift", "discuss"): 84,
-    ("Sources/Margins/AppState+Files.swift", "handle"): 88,
+    ("Sources/Margins/State/AppState+Files.swift", "handle"): 88,
     ("Sources/MarginsCore/PromptBuilder.swift", "system"): 96,
 }
 

@@ -1,17 +1,10 @@
 #!/usr/bin/env node
 // Unit checks for heading/formatting shortcuts and Markdown heading triggers.
 'use strict';
-const fs = require('node:fs');
-const vm = require('node:vm');
-const path = require('node:path');
 const assert = require('node:assert/strict');
+const loadEditorScript = require('./load-editor-script');
 
-const context = vm.createContext({});
-vm.runInContext(
-  fs.readFileSync(path.join(__dirname, '../Sources/Margins/Resources/Editor/formatting.js'), 'utf8'),
-  context
-);
-const {resolveShortcut, markdownHeadingCommand} = context.MarginsFormatting;
+const {resolveShortcut, markdownHeadingCommand} = loadEditorScript('formatting.js').MarginsFormatting;
 
 // Heading and body keyboard shortcuts (including macOS Option dead-key behavior via e.code).
 assert.equal(resolveShortcut({metaKey: true, altKey: true, key: '¡', code: 'Digit1'}), 'h1');
