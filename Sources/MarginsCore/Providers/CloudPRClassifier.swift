@@ -59,8 +59,8 @@ public enum CloudPRClassifier {
     /// `true` for a code change, `false` for a read-only request, `nil` when the wording alone is ambiguous.
     public static func inferredIntent(of instruction: String) -> Bool? {
         let clauses = CloudInstructionClause.split(instruction)
-        if let override = explicitOverride(in: clauses) { return override }
         let edits = editRequests(in: clauses)
+        if let override = explicitOverride(in: clauses, editsCode: edits.code) { return override }
         if edits.code { return true }
         // A prose edit ("add a paragraph about…") may target the repo or the document: the context decides.
         if edits.prose { return nil }
@@ -68,12 +68,18 @@ public enum CloudPRClassifier {
     }
 
     /// Read-only phrasing ("no PR", "read-only", "don't edit") wins over an explicit PR request ("open a PR").
-    private static func explicitOverride(in clauses: [CloudInstructionClause]) -> Bool? {
+    private static func explicitOverride(in clauses: [CloudInstructionClause], editsCode: Bool) -> Bool? {
         var requested = false
         for clause in clauses {
-            if clause.declaresReadOnly || clause.forbidsEdits { return false }
-            for start in clause.pullRequestMentions {
-                switch clause.pullRequestStance(at: start) {
+            if clause.declaresReadOnly { return false }
+            switch clause.editBan {
+            case .all?: return false
+            // "Write tests but don't change the code" scopes the change rather than ruling it out.
+            case .scoped?: if !editsCode { return false }
+            case nil: break
+            }
+            for noun in clause.pullRequestMentions {
+                switch clause.pullRequestStance(of: noun) {
                 case .declined: return false
                 case .requested: requested = true
                 case nil: break
@@ -107,6 +113,8 @@ public enum CloudPRClassifier {
 /// sentence punctuation, commas, dashes, and line breaks.
 struct CloudInstructionClause: Equatable {
     enum Stance { case requested, declined }
+    /// How much of the repository a "don't edit …" phrase rules out.
+    enum EditBan { case all, scoped }
 
     var words: [String] = []
     /// The clause ended with "?".
@@ -143,18 +151,21 @@ struct CloudInstructionClause: Equatable {
         phrases.flatMap { phrase in occurrences(of: phrase).filter(isImperative).map { $0 + phrase.count } }
     }
 
-    /// "Fix…", "…and fix", "please fix", "can you fix", "we need to fix" — not "the fix", "how to fix", "why…".
+    /// "Fix…", "…and fix", "please fix", "can you fix", "we need to fix" — not "the fix", "how to fix", "why…",
+    /// or an embedded question like "tell me what we should fix" / "whether we need to migrate".
     func isImperative(at i: Int) -> Bool {
         if opensQuestion { return false }
         guard i > 0 else { return true }
         let prev = words[i - 1], before = i > 1 ? words[i - 2] : ""
+        let requested: Bool
         switch prev {
-        case "to": return CloudPRLexicon.toLeadIns.contains(before)
-        case "you", "we": return CloudPRLexicon.requestModals.contains(before)
-        case "should", "must": return before == "you" || before == "we"
+        case "to": requested = CloudPRLexicon.toLeadIns.contains(before)
+        case "you", "we": requested = CloudPRLexicon.requestModals.contains(before) || before == "sure"
+        case "should", "must": requested = before == "you" || before == "we"
         case "us": return before == "let"
         default: return CloudPRLexicon.leadIns.contains(prev)
         }
+        return requested && !words[max(0, i - 4)..<i].contains(where: CloudPRLexicon.embeddedQuestionWords.contains)
     }
 
     /// "Why…", "How does…", "Is there…", "Does this…", "Do we…" — but not "Do the migration".
@@ -171,60 +182,107 @@ struct CloudInstructionClause: Equatable {
         return CloudPRLexicon.requestModals.contains(first) && ["you", "we"].contains(rest[rest.startIndex + 1])
     }
 
-    /// "read-only" about the task itself — not "make the field read-only" or "add a read-only flag".
+    /// "Read-only", "read-only: …", "stay read-only", "keep it read-only", "work in read-only mode", "do a read-only
+    /// pass" — not a code term like "a read-only folder", "make the field read-only", or "in read-only mode, …".
     var declaresReadOnly: Bool {
-        (occurrences(of: ["read", "only"]) + occurrences(of: ["readonly"])).contains { start in
-            !words[..<start].indices.contains { k in
-                CloudPRLexicon.readOnlyTargeters.contains(words[k]) && (k + 1 >= words.count || words[k + 1] != "sure")
-            }
-        }
+        let spans = occurrences(of: ["read", "only"]).map { $0..<$0 + 2 } + occurrences(of: ["readonly"]).map { $0..<$0 + 1 }
+        return spans.contains(where: isTaskLevelReadOnly)
     }
 
-    /// "don't edit", "do not modify anything", "without changing any files", "no code changes" — not
-    /// constraints on a code task like "don't change anything else" or "without changing behavior".
-    var forbidsEdits: Bool {
-        words.indices.contains { i in
-            guard CloudPRLexicon.editNegations.contains(words[i]) || (words[i] == "not" && i > 0 && words[i - 1] == "do") else {
-                return false
-            }
+    private func isTaskLevelReadOnly(_ span: Range<Int>) -> Bool {
+        var p = span.lowerBound - 1, prepositional = false
+        while p >= 0, CloudPRLexicon.readOnlyModifiers.contains(words[p]) {
+            prepositional = prepositional || words[p] == "in"
+            p -= 1
+        }
+        let led = p >= 0 && isReadOnlyLead(at: p)
+        guard led || (p < 0 && !prepositional) else { return false }
+        var q = span.upperBound
+        if led, q < words.count, words[q] == "mode" { q += 1 }
+        return q == words.count || CloudPRLexicon.readOnlyTails.contains(words[q])
+    }
+
+    /// "stay", "work (in)", "do (a)", or "keep it" used as a command.
+    private func isReadOnlyLead(at p: Int) -> Bool {
+        if CloudPRLexicon.readOnlyLeadVerbs.contains(words[p]) { return isImperative(at: p) }
+        guard p > 0, CloudPRLexicon.readOnlyLeadPronouns.contains(words[p]), ["keep", "treat"].contains(words[p - 1]) else {
+            return false
+        }
+        return isImperative(at: p - 1)
+    }
+
+    /// `.all` for "don't edit", "do not modify anything", "without changing any files", "no code changes";
+    /// `.scoped` for "don't change the code" / "without touching the source", which may just scope a test-writing
+    /// task. Constraints on a code task like "don't change anything else" or "without changing behavior" are nil.
+    var editBan: EditBan? {
+        var result: EditBan?
+        for i in words.indices where CloudPRLexicon.editNegations.contains(words[i]) || (words[i] == "not" && i > 0 && words[i - 1] == "do") {
             var j = i + 1
             while j < words.count, CloudPRLexicon.editFillers.contains(words[j]) { j += 1 }
-            return j < words.count && CloudPRLexicon.editWords.contains(words[j]) && hasRepositoryObject(after: j + 1)
+            guard j < words.count, CloudPRLexicon.editWords.contains(words[j]), let ban = banScope(after: j + 1) else { continue }
+            if ban == .all { return .all }
+            result = ban
+        }
+        return result
+    }
+
+    /// Clause end or a whole-repository object ("anything", "any files") → `.all`; "the code", "the source" →
+    /// `.scoped`; anything narrower ("anything else", "any code paths", "behavior") → nil.
+    private func banScope(after start: Int) -> EditBan? {
+        var j = start
+        while j < words.count, CloudPRLexicon.objectFillers.contains(words[j]) { j += 1 }
+        guard j < words.count else { return .all }
+        let ban: EditBan
+        if CloudPRLexicon.repositoryObjects.contains(words[j]) {
+            ban = .all
+        } else if CloudPRLexicon.scopedObjects.contains(words[j]) {
+            ban = .scoped
+        } else {
+            return nil
+        }
+        return j + 1 == words.count || CloudPRLexicon.objectEnders.contains(words[j + 1]) ? ban : nil
+    }
+
+    /// Word ranges of "PR", "PRs", "pull request(s)".
+    var pullRequestMentions: [Range<Int>] {
+        CloudPRLexicon.pullRequestNouns.flatMap { noun in occurrences(of: noun).map { $0..<$0 + noun.count } }
+    }
+
+    /// "open a PR", "send it as a PR" → requested; "no PR", "skip the PR", "don't open/want a PR", "no need for a
+    /// PR", "PR not needed" → declined; mentions like "the open PR", "a PR reviewer", "via PR 42" → nil.
+    func pullRequestStance(of noun: Range<Int>) -> Stance? {
+        let tail = words[noun.upperBound..<min(noun.upperBound + 3, words.count)]
+        if tail.contains(where: CloudPRLexicon.dismissals.contains)
+            || (tail.contains(where: ["not", "isnt", "arent"].contains) && tail.contains(where: CloudPRLexicon.necessities.contains)) {
+            return .declined
+        }
+        if let next = tail.first, CloudPRLexicon.pullRequestCompounds.contains(next) { return nil }
+        var j = noun.lowerBound - 1
+        while j >= 0, noun.lowerBound - j <= 3, CloudPRLexicon.pullRequestFillers.contains(words[j]) { j -= 1 }
+        return j >= 0 ? stance(ofWordAt: j, before: noun.lowerBound) : nil
+    }
+
+    private func stance(ofWordAt j: Int, before noun: Int) -> Stance? {
+        switch words[j] {
+        case "no", "without", "not": return .declined
+        case "skip", "skipping": return isNegated(before: j) ? .requested : .declined
+        case "need", "needs", "want", "wants", "require", "requires": return isNegated(before: j) ? .declined : nil
+        case "for": return j > 0 && words[j - 1] == "need" && isNegated(before: j - 1) ? .declined : nil
+        case "as", "via": return j + 1 < noun && ["a", "an"].contains(words[j + 1]) ? .requested : nil
+        case let verb where CloudPRLexicon.pullRequestVerbs.contains(verb):
+            if isNegated(before: j) { return .declined }
+            return isImperative(at: j) ? .requested : nil
+        default: return nil
         }
     }
 
-    /// Clause end, or an object meaning the whole repository ("anything", "the code") — not "anything else"
-    /// or "any code paths".
-    private func hasRepositoryObject(after start: Int) -> Bool {
-        var j = start
-        while j < words.count, CloudPRLexicon.objectFillers.contains(words[j]) { j += 1 }
-        guard j < words.count else { return true }
-        guard CloudPRLexicon.repositoryObjects.contains(words[j]) else { return false }
-        return j + 1 == words.count || CloudPRLexicon.objectEnders.contains(words[j + 1])
-    }
-
-    /// Start indices of "PR", "PRs", "pull request(s)".
-    var pullRequestMentions: [Int] {
-        CloudPRLexicon.pullRequestNouns.flatMap(occurrences(of:))
-    }
-
-    /// "open a PR" / "as a PR" → requested; "no PR", "without a PR", "don't open a PR" → declined;
-    /// a plain mention ("review PR 12") → nil.
-    func pullRequestStance(at start: Int) -> Stance? {
-        var j = start - 1
-        while j >= 0, start - j <= 3, CloudPRLexicon.pullRequestFillers.contains(words[j]) { j -= 1 }
-        guard j >= 0 else { return nil }
-        if CloudPRLexicon.pullRequestNegations.contains(words[j]) { return .declined }
-        guard CloudPRLexicon.pullRequestVerbs.contains(words[j]) else { return nil }
-        return isNegated(before: j) ? .declined : .requested
-    }
-
-    /// "don't open", "do not open", "never open", "without opening", "no need to open" — not "don't forget to open".
+    /// "don't open", "do not open", "never open", "without opening", "no need", "no need to open" — not "don't
+    /// forget to open".
     private func isNegated(before j: Int) -> Bool {
         let prev = j > 0 ? words[j - 1] : ""
         if CloudPRLexicon.verbNegations.contains(prev) { return true }
         guard prev == "to", j > 2, words[j - 2] == "need" || words[j - 2] == "needs" else { return false }
-        return CloudPRLexicon.verbNegations.contains(words[j - 3]) || words[j - 3] == "no"
+        return CloudPRLexicon.verbNegations.contains(words[j - 3])
     }
 }
 
@@ -239,7 +297,9 @@ private enum CloudPRLexicon {
     static let readOnlyVerbs: [[String]] = [
         "explain", "summarize", "summarise", "audit", "review", "analyze", "analyse", "compare", "list", "describe",
         "investigate", "assess", "evaluate",
-    ].map { [$0] } + [["tell", "me"], ["walk", "me", "through"], ["help", "me", "understand"]]
+    ].map { [$0] } + [
+        ["tell", "me"], ["walk", "me", "through"], ["help", "me", "understand"], ["check", "whether"], ["check", "if"],
+    ]
     /// Objects that make an edit verb a writing request ("add a paragraph", "fix the typos").
     static let proseNouns: Set<String> = [
         "sentence", "sentences", "paragraph", "paragraphs", "section", "sections", "example", "examples",
@@ -252,17 +312,30 @@ private enum CloudPRLexicon {
     static let leadIns: Set<String> = ["please", "pls", "and", "then", "also", "just", "now", "lets", "first"]
     /// Words before "to" that make the next verb a request: "need to fix", "want you to add".
     static let toLeadIns: Set<String> = [
-        "need", "needs", "want", "wants", "have", "has", "like", "going", "try", "you", "me", "us", "time",
+        "need", "needs", "want", "wants", "have", "has", "like", "going", "try", "you", "me", "us", "time", "sure",
+        "forget", "remember",
     ]
     static let requestModals: Set<String> = ["can", "could", "would", "will"]
+    /// Words that turn a following "we should…" / "need to…" into an embedded question.
+    static let embeddedQuestionWords: Set<String> = [
+        "what", "whats", "whether", "if", "which", "where", "how", "why", "when", "anything", "something", "things",
+        "whatever",
+    ]
     static let questionWords: Set<String> = ["why", "how", "what", "whats", "where", "wheres", "which", "who", "whose"]
     static let questionAuxiliaries: Set<String> = [
         "does", "did", "is", "are", "was", "were", "should", "doesnt", "didnt", "isnt", "arent",
     ]
     static let subjects: Set<String> = ["we", "you", "i", "they"]
-    /// Words that make "read-only" describe something to build rather than the task.
-    static let readOnlyTargeters: Set<String> = Set(codeChangeVerbs.compactMap { $0.count == 1 ? $0[0] : nil })
-        .union(["make", "makes", "making", "made", "mark", "marks", "marked", "set", "sets"])
+    static let readOnlyModifiers: Set<String> = [
+        "strictly", "purely", "fully", "completely", "totally", "entirely", "just", "please", "a", "an", "as", "in",
+    ]
+    static let readOnlyLeadVerbs: Set<String> = ["stay", "be", "remain", "work", "operate", "run", "act", "go", "do", "keep"]
+    static let readOnlyLeadPronouns: Set<String> = ["it", "this", "things", "everything"]
+    /// Words after "read-only" that keep it about the task: "read-only and…", "a read-only pass".
+    static let readOnlyTails: Set<String> = [
+        "and", "but", "then", "please", "pls", "for", "here", "while", "until", "so", "again", "pass", "review", "task",
+        "run", "analysis", "investigation", "audit", "look", "session", "exploration", "check", "question", "request", "answer",
+    ]
     static let editNegations: Set<String> = ["dont", "never", "without", "no"]
     static let editFillers: Set<String> = ["make", "making", "any", "code", "file", "repo", "need", "to", "want", "you"]
     static let editWords: Set<String> = [
@@ -270,17 +343,23 @@ private enum CloudPRLexicon {
         "touch", "touching", "commit", "commits", "committing",
     ]
     static let objectFillers: Set<String> = ["the", "any", "to", "in", "of"]
-    static let repositoryObjects: Set<String> = [
-        "anything", "files", "code", "it", "them", "repo", "repository", "codebase", "source", "project",
-    ]
+    static let repositoryObjects: Set<String> = ["anything", "files", "it", "them", "repo", "repository", "codebase", "project"]
+    static let scopedObjects: Set<String> = ["code", "source", "sources", "implementation"]
     /// Words that may follow a repository object without narrowing it ("anything yet", "the code in…").
     static let objectEnders: Set<String> = ["and", "or", "just", "only", "please", "yet", "at", "in", "here", "for", "now", "whatsoever"]
     static let pullRequestNouns: [[String]] = [["pr"], ["prs"], ["pull", "request"], ["pull", "requests"]]
     static let pullRequestFillers: Set<String> = ["a", "an", "the", "any", "new", "draft", "separate", "single", "up", "me", "us"]
-    static let pullRequestNegations: Set<String> = ["no", "without", "not"]
+    /// Nouns that make "PR" a modifier rather than the thing to create: "a PR reviewer", "the PR description".
+    static let pullRequestCompounds: Set<String> = [
+        "reviewer", "reviewers", "review", "reviews", "description", "descriptions", "comment", "comments", "title",
+        "number", "body", "author", "template", "link", "url", "branch", "checks", "status", "feedback", "thread", "threads",
+        "queue",
+    ]
+    static let dismissals: Set<String> = ["unnecessary", "unneeded"]
+    static let necessities: Set<String> = ["needed", "necessary", "required", "wanted"]
     static let pullRequestVerbs: Set<String> = [
         "open", "opening", "create", "creating", "make", "making", "submit", "submitting", "raise", "raising",
-        "file", "filing", "send", "sending", "put", "putting", "prepare", "preparing", "as", "via",
+        "file", "filing", "send", "sending", "put", "putting", "prepare", "preparing",
     ]
-    static let verbNegations: Set<String> = ["dont", "not", "never", "without", "avoid", "avoiding", "cannot", "cant"]
+    static let verbNegations: Set<String> = ["dont", "not", "never", "without", "avoid", "avoiding", "cannot", "cant", "no"]
 }

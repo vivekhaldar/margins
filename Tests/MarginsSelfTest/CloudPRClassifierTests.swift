@@ -84,6 +84,34 @@ func runCloudPRClassifierTests() {
               "prose edit from a paragraph prompt stays read-only")
     }
 
+    test("CloudPRClassifier separates task-level read-only, PR mentions, and embedded questions") {
+        let expectations: [(String, Bool?)] = [
+            ("The app crashes when saving to a read-only folder. Fix it.", true),
+            ("In read-only mode, the toolbar still allows edits. Fix it.", true),
+            ("Handle read-only files gracefully when syncing", nil), ("Support read-only mode in the editor", nil),
+            ("Ensure read-only files are skipped during sync", nil),
+            ("Stay read-only and explain the cache", false), ("Treat this as read-only", false),
+            ("Explain the sync engine. Read-only please", false), ("Keep it read-only", false),
+            ("Why is CI failing on the open PR?", false), ("Review the open PRs and summarize them", false),
+            ("List open pull requests that touch the parser", false), ("Summarize what was merged via PR 42", false),
+            ("Act as a PR reviewer and review the diff", false),
+            ("Review the parser and tell me what we should refactor", false),
+            ("Audit the code and list anything we should fix", false),
+            ("Investigate whether we need to migrate to Swift 6", false),
+            ("Explain what we need to change to support Swift 6", false),
+            ("Check whether we should remove the legacy sync path", false),
+            ("Fix the parser bug, no need for a PR", false), ("Fix the parser bug, I don't want a PR", false),
+            ("Fix the parser bug, don't need a PR", false), ("Fix the parser bug but skip the PR", false),
+            ("Fix the parser bug. PR not needed.", false),
+            ("Add tests for the parser without touching the source", true),
+            ("Write tests for SyncEngine but don't change the code", true),
+            ("Fix the parser but don't touch the main app", true), ("Make sure you open a PR", true),
+        ]
+        for (text, expected) in expectations {
+            check(CloudPRClassifier.inferredIntent(of: text) == expected, "\(text) → \(String(describing: expected))")
+        }
+    }
+
     test("CloudInstructionClause tokenization") {
         let clauses = CloudInstructionClause.split("Don't edit foo.swift, e.g. see https://x.dev/a?b=1 \u{2014} why? Read-only")
         check(clauses.map(\.words) == [

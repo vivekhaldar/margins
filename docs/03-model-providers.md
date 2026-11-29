@@ -62,7 +62,7 @@ Copilot's `create_pull_request` is fixed when the task is created, and a PR-enab
 - *Always* opens a PR for every task.
 - *Never* opens no PRs.
 - *Auto* (the default) uses `CloudPRClassifier` (in `MarginsCore`), a set of fast deterministic rules with no model call:
-  - Explicit phrasing wins: *no PR*, *read-only* and *don't edit* run read-only, and *open a PR* opens one.
+  - Explicit phrasing wins: *no PR*, *read-only* (about the task, not code like "a read-only folder") and *don't edit* run read-only, and *open a PR* opens one.
   - Otherwise, code-change verbs such as *fix*, *add* or *refactor* open a PR.
   - Questions and analysis requests such as *explain*, *audit* or *why does…* run read-only.
   - Anything still ambiguous follows where it was launched: the composer opens a PR, while selection threads and ⌘↩ paragraph prompts run read-only.
