@@ -27,6 +27,7 @@ runOAuthAndWatcherTests()
 runSyncTests()
 runCloudModelTests()
 runCloudClientTests()
+runCloudPRClassifierTests()
 runAmpTests()
 
 print(failures == 0 ? "✓ \(passes) checks passed" : "\(failures) failed, \(passes) passed")

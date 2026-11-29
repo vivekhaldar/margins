@@ -46,6 +46,10 @@ extension AppState {
         return Set(stored.compactMap(CloudBackend.init(rawValue:)))
     }
 
+    static func readCloudPRPolicy(_ defaults: UserDefaults) -> CloudPRPolicy {
+        defaults.string(forKey: "cloudPRPolicy").flatMap(CloudPRPolicy.init(rawValue:)) ?? .auto
+    }
+
     func setModel(_ model: String, for id: UUID) {
         guard let i = providers.firstIndex(where: { $0.id == id }) else { return }
         providers[i].model = model
@@ -59,7 +63,7 @@ extension AppState {
     func reloadProviderSettings() {
         // Snapshot all shared settings before applying changes that can write their defaults.
         let enabled = Self.readEnabledCloudBackends(defaults)
-        let createPR = defaults.bool(forKey: "cloudDefaultCreatePR")
+        let prPolicy = Self.readCloudPRPolicy(defaults)
         let detached = defaults.bool(forKey: "ampDefaultDetached")
         if let data = defaults.data(forKey: "providers"),
            let stored = try? JSONDecoder().decode([ProviderConfig].self, from: data),
@@ -69,7 +73,7 @@ extension AppState {
             providers = stored
         }
         if enabledCloudBackends != enabled { enabledCloudBackends = enabled }
-        if cloudDefaultCreatePR != createPR { cloudDefaultCreatePR = createPR }
+        if cloudPRPolicy != prPolicy { cloudPRPolicy = prPolicy }
         if ampDefaultDetached != detached { ampDefaultDetached = detached }
     }
 

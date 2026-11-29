@@ -134,7 +134,12 @@ private struct CloudBackendDetail: View {
             }
             Section("Run defaults") {
                 switch backend {
-                case .copilot: Toggle("Open PR by default", isOn: $state.cloudDefaultCreatePR)
+                case .copilot:
+                    Picker("Pull requests", selection: $state.cloudPRPolicy) {
+                        ForEach(CloudPRPolicy.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(state.cloudPRPolicy.detail).font(.caption).foregroundStyle(.secondary)
                 case .amp: Toggle("Detached by default", isOn: $state.ampDefaultDetached)
                 }
             }

@@ -113,7 +113,8 @@ extension AppState {
         doc.intents.append(intent)
         let intentID = intent.id
         let session = documentSessionID
-        let createPR = cloudCreatePR
+        let context = CloudInvocationContext(inThread: thread != nil, onParagraph: paragraphBlockID != nil)
+        let createPR = CloudPRClassifier.shouldCreatePR(instruction: text, context: context, policy: cloudPRPolicy)
         let client = cloudClient
 
         Task {

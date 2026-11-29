@@ -57,6 +57,18 @@ Margins reads the NDJSON stream: the init event carries the thread ID (`T-…`),
 
 The API key comes from `pass show AMPCODE/API_KEY` (first line), falling back to `AMP_API_KEY`. It is fetched only when you launch a turn or press Recheck, cached in memory, passed only through the `amp` child's environment, and redacted from logs and errors. Local execution is unchanged.
 
+Copilot's `create_pull_request` is fixed when the task is created, and a PR-enabled task opens a draft PR right away, even if the run changes nothing. So Margins decides it before submitting, using **Settings → Providers → Copilot Cloud → Pull requests**:
+
+- *Always* opens a PR for every task.
+- *Never* opens no PRs.
+- *Auto* (the default) uses `CloudPRClassifier` (in `MarginsCore`), a set of fast deterministic rules with no model call:
+  - Explicit phrasing wins: *no PR*, *read-only* and *don't edit* run read-only, and *open a PR* opens one.
+  - Otherwise, code-change verbs such as *fix*, *add* or *refactor* open a PR.
+  - Questions and analysis requests such as *explain*, *audit* or *why does…* run read-only.
+  - Anything still ambiguous follows where it was launched: the composer opens a PR, while selection threads and ⌘↩ paragraph prompts run read-only.
+
+Read-only tasks get a guardrail appended to the prompt. Each Copilot task card shows **PR** or **Read-only**. The old *Open PR by default* setting is not migrated, so existing users start on *Auto*.
+
 ### Anything else: OpenAI-compatible HTTP
 
 Base URL + optional API key (stored in the macOS **Keychain**) + model. This covers OpenAI/Azure/OpenRouter API keys and **local** servers such as Ollama (`http://localhost:11434/v1`) and LM Studio with no key.

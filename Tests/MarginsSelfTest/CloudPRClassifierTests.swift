@@ -1,0 +1,95 @@
+import Foundation
+@testable import MarginsCore
+
+func runCloudPRClassifierTests() {
+    test("CloudPRClassifier policy overrides and invocation context") {
+        let question = "Explain how sync works"
+        let change = "Fix the crash when saving an empty document"
+        check(CloudPRClassifier.shouldCreatePR(instruction: question, context: .composer, policy: .always), "Always opens a PR even for questions")
+        check(!CloudPRClassifier.shouldCreatePR(instruction: change, context: .composer, policy: .never), "Never stays read-only even for fixes")
+        check(CloudPRClassifier.shouldCreatePR(instruction: change, context: .inlineThread, policy: .auto), "Auto opens a PR for a fix from a thread")
+        check(!CloudPRClassifier.shouldCreatePR(instruction: question, context: .composer, policy: .auto), "Auto stays read-only for a question")
+
+        check(CloudInvocationContext(inThread: false, onParagraph: false) == .composer, "no thread or paragraph is the composer")
+        check(CloudInvocationContext(inThread: true, onParagraph: false) == .inlineThread, "thread context")
+        check(CloudInvocationContext(inThread: false, onParagraph: true) == .paragraphPrompt, "paragraph context")
+
+        let ambiguous = "The sync status indicator flickers on launch"
+        check(CloudPRClassifier.inferredIntent(of: ambiguous) == nil, "statement without signals is ambiguous")
+        check(CloudPRClassifier.shouldCreatePR(instruction: ambiguous, context: .composer, policy: .auto), "ambiguous composer task opens a PR")
+        check(!CloudPRClassifier.shouldCreatePR(instruction: ambiguous, context: .inlineThread, policy: .auto), "ambiguous thread message stays read-only")
+        check(!CloudPRClassifier.shouldCreatePR(instruction: ambiguous, context: .paragraphPrompt, policy: .auto), "ambiguous paragraph prompt stays read-only")
+        check(CloudPRPolicy(rawValue: "auto") == .auto && CloudPRPolicy.allCases == [.auto, .always, .never], "policy raw values are stable")
+    }
+
+    test("CloudPRClassifier explicit overrides") {
+        let readOnly = [
+            "Fix the parser, but no PR", "Refactor X without a PR", "Don't open a PR; just explain the bug",
+            "Do not create a pull request for this", "Read-only: fix nothing, describe the race",
+            "Update the docs? Don't edit, just tell me what's stale", "Look at the sync engine and do not modify anything",
+            "No need to open a PR, implement it locally", "Sketch a rename plan without changing any files",
+            "Don\u{2019}t edit the code", "Do a read-only pass over the migration",
+        ]
+        for text in readOnly {
+            check(CloudPRClassifier.inferredIntent(of: text) == false, "read-only override: \(text)")
+        }
+        let pullRequest = [
+            "Open a PR with your findings", "Explain the cache and create a pull request",
+            "Investigate the leak and make a PR", "Submit a draft PR", "Send it as a PR",
+            "Don't forget to open a PR",
+        ]
+        for text in pullRequest {
+            check(CloudPRClassifier.inferredIntent(of: text) == true, "PR override: \(text)")
+        }
+    }
+
+    test("CloudPRClassifier code-change and read-only signals") {
+        let code = [
+            "Check if we handle X and fix it", "Fix the crash in SyncEngine", "Implement retries in CopilotCloudClient",
+            "Please add a Settings toggle for zen mode", "Can you refactor the parser?", "We need to migrate to Swift 6",
+            "In the sync engine, replace polling with push", "Bump swift-tools-version to 6.0", "Wire up the new picker",
+            "Write tests for CloudPRClassifier", "Let's rename AppState to DocumentState",
+            "Fix the bug but don't change anything else", "Refactor the parser without changing behavior",
+            "Add a read-only flag to the sync index", "Make the export read-only and update the tests",
+            "Optimize sync without changing any code paths", "Review the PR and fix the failing tests",
+        ]
+        for text in code {
+            check(CloudPRClassifier.inferredIntent(of: text) == true, "code change: \(text)")
+        }
+        let readOnly = [
+            "explain how sync works", "Why does the editor lose focus after undo?", "audit the keychain usage",
+            "Summarize the open issues in the parser", "How does the cloud poller back off?", "What is CloudTaskRef used for",
+            "Where is the theme loaded?", "Does this handle unicode file names", "Is there a race in SyncEngine",
+            "Explain the update loop", "Compare the Amp and Copilot clients", "How should we fix the flaky test?",
+            "Explain how to add a provider", "Review PR 12", "List every place we call gh",
+            "Should the parser accept tabs?", "Can you tell me where errors are logged?",
+        ]
+        for text in readOnly {
+            check(CloudPRClassifier.inferredIntent(of: text) == false, "read-only: \(text)")
+        }
+    }
+
+    test("CloudPRClassifier leaves prose edits and polite requests to the context") {
+        let ambiguous = [
+            "Add a paragraph about the sync design", "Update the intro with the new provider list",
+            "Fix the typos", "Can you make the timeout configurable?", "Dark mode support",
+            "Make the field read-only", "Summarize the design and add a section on sync",
+        ]
+        for text in ambiguous {
+            check(CloudPRClassifier.inferredIntent(of: text) == nil, "ambiguous: \(text)")
+        }
+        check(CloudPRClassifier.shouldCreatePR(instruction: "Add a paragraph about sync", context: .composer, policy: .auto),
+              "prose edit from the composer opens a PR")
+        check(!CloudPRClassifier.shouldCreatePR(instruction: "Add a paragraph about sync", context: .paragraphPrompt, policy: .auto),
+              "prose edit from a paragraph prompt stays read-only")
+    }
+
+    test("CloudInstructionClause tokenization") {
+        let clauses = CloudInstructionClause.split("Don't edit foo.swift, e.g. see https://x.dev/a?b=1 \u{2014} why? Read-only")
+        check(clauses.map(\.words) == [
+            ["dont", "edit", "foo", "swift"], ["e", "g"], ["see", "https", "x", "dev", "a", "b", "1"], ["why"], ["read", "only"],
+        ], "words split at clause punctuation, not inside file names or URLs")
+        check(clauses.map(\.asks) == [false, false, false, true, false], "only a clause-ending ? asks")
+        check(CloudInstructionClause.split("  \n ").isEmpty, "blank instruction has no clauses")
+    }
+}
