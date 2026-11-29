@@ -44,10 +44,24 @@ struct AgentMenu: View {
             Section("Cloud") {
                 if state.enabledCloudBackends.isEmpty { Text("No enabled cloud agents") }
                 ForEach(CloudBackend.allCases.filter(state.enabledCloudBackends.contains), id: \.self) { backend in
-                    Toggle(backend.providerName, isOn: Binding(
-                        get: { state.agentTarget == .cloud(backend) },
-                        set: { _ in state.agentTarget = .cloud(backend) }
-                    ))
+                    if backend == .copilot {
+                        Menu {
+                            ForEach(CopilotCloudModel.options(including: state.cloudModel)) { model in
+                                Toggle(model.name, isOn: cloudModelSelection(model.id))
+                            }
+                        } label: {
+                            if state.agentTarget == .cloud(.copilot) {
+                                Label(backend.providerName, systemImage: "checkmark")
+                            } else {
+                                Text(backend.providerName)
+                            }
+                        }
+                    } else {
+                        Toggle(backend.providerName, isOn: Binding(
+                            get: { state.agentTarget == .cloud(backend) },
+                            set: { _ in state.agentTarget = .cloud(backend) }
+                        ))
+                    }
                 }
             }
             if !state.isCloudTarget { localControls }
@@ -123,8 +137,22 @@ struct AgentMenu: View {
         )
     }
 
+    private func cloudModelSelection(_ modelID: String) -> Binding<Bool> {
+        Binding(
+            get: { state.agentTarget == .cloud(.copilot) && state.cloudModel == modelID },
+            set: { _ in
+                state.agentTarget = .cloud(.copilot)
+                state.cloudModel = modelID
+            }
+        )
+    }
+
     private var currentLabel: String {
-        if let backend = state.activeCloudBackend { return backend.providerName }
+        if let backend = state.activeCloudBackend {
+            let model = state.cloudModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard backend == .copilot, !model.isEmpty else { return backend.providerName }
+            return "\(backend.providerName) · \(CopilotCloudModel.displayName(for: model))"
+        }
         guard let provider = state.activeProvider else { return "No local provider" }
         var model = state.models[provider.id]?.first { $0.id == provider.model }?.name ?? provider.model
         // "Default (Claude Sonnet 5.5)" → show the concrete model in the toolbar.

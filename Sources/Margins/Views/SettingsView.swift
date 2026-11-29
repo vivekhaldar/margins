@@ -134,7 +134,14 @@ private struct CloudBackendDetail: View {
             }
             Section("Run defaults") {
                 switch backend {
-                case .copilot: Toggle("Open PR by default", isOn: $state.cloudDefaultCreatePR)
+                case .copilot:
+                    Toggle("Open PR by default", isOn: $state.cloudDefaultCreatePR)
+                    TextField("Default model", text: $state.cloudDefaultModel, prompt: Text("GitHub default"))
+                    Picker("Known models", selection: $state.cloudDefaultModel) {
+                        ForEach(CopilotCloudModel.options(including: state.cloudDefaultModel)) { Text($0.name).tag($0.id) }
+                    }
+                    Text("GitHub doesn't list cloud models; enter any model ID your Copilot plan allows.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case .amp: Toggle("Detached by default", isOn: $state.ampDefaultDetached)
                 }
             }

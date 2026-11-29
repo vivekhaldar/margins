@@ -57,6 +57,8 @@ Margins reads the NDJSON stream: the init event carries the thread ID (`T-…`),
 
 The API key comes from `pass show AMPCODE/API_KEY` (first line), falling back to `AMP_API_KEY`. It is fetched only when you launch a turn or press Recheck, cached in memory, passed only through the `amp` child's environment, and redacted from logs and errors. Local execution is unchanged.
 
+Copilot Cloud uses GitHub's default model unless you pick one in the **Agent** menu, the composer's run options, or **Settings → Providers → Copilot Cloud → Default model**. Margins sends the short model ID (for example `claude-sonnet-4.6`) as `model` in `POST /agents/repos/{owner}/{repo}/tasks` and omits it for the default. GitHub has no API that lists cloud models, so Margins ships the IDs from GitHub's REST docs and also accepts a custom ID. Which IDs work depends on your Copilot plan and organization policy. If GitHub rejects an ID (its docs list `422 Validation Failed`), the launch fails and the card shows GitHub's error. Task cards show the model GitHub reports in `sessions[].model`.
+
 ### Anything else: OpenAI-compatible HTTP
 
 Base URL + optional API key (stored in the macOS **Keychain**) + model. This covers OpenAI/Azure/OpenRouter API keys and **local** servers such as Ollama (`http://localhost:11434/v1`) and LM Studio with no key.
