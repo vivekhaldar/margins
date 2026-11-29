@@ -115,6 +115,8 @@ func runCloudPRClassifierTests() {
             ("Read-only and hidden files are skipped by the importer. Fix that.", true),
             ("Find the root cause of the crash but don't fix it", false), ("Diagnose the flaky test but don't fix it yet", false),
             ("Fix X but don't refactor anything", true),
+            ("Deprecate the old sync API but don't remove it yet", nil), ("Move the export helper into Utils, don't rename it", nil),
+            ("Read-only for now: look at the crash", false), ("Look at the sync engine, with no PR", false),
         ]
         for (text, expected) in expectations {
             check(CloudPRClassifier.inferredIntent(of: text) == expected, "\(text) → \(String(describing: expected))")

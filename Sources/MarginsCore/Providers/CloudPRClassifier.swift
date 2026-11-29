@@ -197,13 +197,19 @@ struct CloudInstructionClause: Equatable {
             p -= 1
         }
         let q = span.upperBound
-        guard p >= 0 else { return !prepositional && (q == words.count || ["please", "pls"].contains(words[q])) }
+        guard p >= 0 else { return !prepositional && endsReadOnlyDeclaration(at: q) }
         if CloudPRLexicon.readOnlyActivityLeads.contains(words[p]), q < words.count, CloudPRLexicon.readOnlyActivities.contains(words[q]) {
             return isImperative(at: p) && (q + 1 == words.count || CloudPRLexicon.readOnlyActivityFollowers.contains(words[q + 1]))
         }
         guard isReadOnlyLead(at: p) else { return false }
         let r = q < words.count && words[q] == "mode" ? q + 1 : q
         return r == words.count || CloudPRLexicon.readOnlyTails.contains(words[r])
+    }
+
+    /// "Read-only", "Read-only please", "Read-only for now", "Read-only this time" — not "Read-only task cards…".
+    private func endsReadOnlyDeclaration(at q: Int) -> Bool {
+        let rest = words[q...]
+        return rest.isEmpty || ["please", "pls"].contains(rest[q]) || rest.starts(with: ["for", "now"]) || rest.starts(with: ["this", "time"])
     }
 
     /// "stay", "work (in)", "keep it", or "treat this as" used as a command.
@@ -233,7 +239,7 @@ struct CloudInstructionClause: Equatable {
 
     private func banScope(ofNegatedWordAt j: Int) -> EditBan? {
         if CloudPRLexicon.editWords.contains(words[j]) { return banScope(after: j + 1) }
-        guard CloudPRLexicon.codeChangeWords.contains(words[j]) else { return nil }
+        guard CloudPRLexicon.workVerbs.contains(words[j]) else { return nil }
         var k = j + 1
         if k < words.count, ["it", "them", "anything", "this", "that"].contains(words[k]) { k += 1 }
         return k == words.count || CloudPRLexicon.objectEnders.contains(words[k]) ? .scoped : nil
@@ -280,8 +286,7 @@ struct CloudInstructionClause: Equatable {
 
     private func stance(ofWordAt j: Int, before noun: Int) -> Stance? {
         switch words[j] {
-        case "no", "without", "not":
-            return words[max(0, j - 2)..<j].contains(where: CloudPRLexicon.situationalWords.contains) ? nil : .declined
+        case "no", "without", "not": return describesSituation(before: j) ? nil : .declined
         case "skip", "skipping": return isNegated(before: j) ? .requested : .declined
         case "need", "needs", "want", "wants", "require", "requires": return isNegated(before: j) ? .declined : nil
         case "for": return j > 1 && words[j - 1] == "need" && (words[j - 2] == "no" || isNegated(before: j - 1)) ? .declined : nil
@@ -291,6 +296,11 @@ struct CloudInstructionClause: Equatable {
             return isImperative(at: j) ? .requested : nil
         default: return nil
         }
+    }
+
+    /// "a task has no PR", "for tasks without a PR" — but a clause-initial "with no PR" still declines.
+    private func describesSituation(before j: Int) -> Bool {
+        (max(0, j - 2)..<j).contains { k in CloudPRLexicon.situationalWords.contains(words[k]) && !(k == 0 && words[k] == "with") }
     }
 
     /// "don't open", "do not open", "never open", "without opening", "no need to open" — not "don't forget to
@@ -311,7 +321,9 @@ private enum CloudPRLexicon {
         ["wire", "up"], ["clean", "up"], ["hook", "up"], ["write", "tests"], ["write", "test"], ["write", "a", "test"],
         ["write", "unit", "tests"], ["write", "some", "tests"], ["write", "the", "tests"],
     ]
-    static let codeChangeWords: Set<String> = Set(codeChangeVerbs.compactMap { $0.count == 1 ? $0[0] : nil })
+    /// Verbs for doing the work itself: "diagnose it but don't fix it" rules out the change, while "don't remove
+    /// it" only limits one.
+    static let workVerbs: Set<String> = ["fix", "implement", "refactor", "patch", "resolve", "solve"]
     static let readOnlyVerbs: [[String]] = [
         "explain", "summarize", "summarise", "audit", "review", "analyze", "analyse", "compare", "list", "describe",
         "investigate", "assess", "evaluate",
