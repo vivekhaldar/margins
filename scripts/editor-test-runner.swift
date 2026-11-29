@@ -48,7 +48,10 @@ app.activate(ignoringOtherApps: true)
 
 @MainActor
 func loadScript(_ name: String) throws -> String {
-    try String(contentsOf: root.appendingPathComponent("scripts/\(name)"), encoding: .utf8)
+    let body = try String(contentsOf: root.appendingPathComponent("scripts/\(name)"), encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    let expr = body.hasSuffix(";") ? String(body.dropLast()) : body
+    return "return await (\n\(expr)\n);"
 }
 
 @MainActor

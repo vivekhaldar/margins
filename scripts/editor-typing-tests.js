@@ -1,3 +1,4 @@
+(async () => {
 const api = window.margins, doc = document.querySelector('#doc');
 let passes = 0;
 const assert = (value, message) => { if (!value) throw new Error(message + ': ' + doc.innerHTML); passes++; };
@@ -37,3 +38,4 @@ getSelection().setBaseAndExtent(emText, 4, emText, 1);
 api.getBlocks();
 assert(doc.firstElementChild.tagName === 'P' && getSelection().anchorNode === emText && getSelection().anchorOffset === 4 && getSelection().focusOffset === 1, 'DIV conversion retains inline nodes and backward selection');
 return `${passes} editor typing checks passed`;
+})();

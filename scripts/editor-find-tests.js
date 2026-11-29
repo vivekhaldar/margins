@@ -1,4 +1,4 @@
-return await (() => {
+(() => {
   const assert = (value, message) => { if (!value) throw new Error(message); };
   const api = window.margins, input = document.querySelector('#findin');
   const count = () => document.querySelector('#findcount').textContent;

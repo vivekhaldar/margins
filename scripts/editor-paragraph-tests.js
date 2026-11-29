@@ -1,4 +1,4 @@
-return await (() => {
+(() => {
   const assert = (value, message) => { if (!value) throw new Error(message); };
   const api = window.margins, doc = document.querySelector('#doc');
   const messages = () => (window.__marginsLog || []).filter(m => m.type === 'submitParagraph');

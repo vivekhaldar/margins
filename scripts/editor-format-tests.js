@@ -1,4 +1,4 @@
-return await (() => {
+(() => {
   const assert = (value, message) => { if (!value) throw new Error(message); };
   const api = window.margins, doc = document.querySelector('#doc');
   const select = (element, collapse = false) => {

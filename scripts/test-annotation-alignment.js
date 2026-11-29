@@ -7,6 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {performance} = require('node:perf_hooks');
 const context = vm.createContext({Date, Map, Set});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../Sources/Margins/Resources/Editor/annotations-align.js'), 'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../Sources/Margins/Resources/Editor/annotations.js'), 'utf8'), context);
 const align = context.MarginsAnnotationAlignment;
 let checks = 0;

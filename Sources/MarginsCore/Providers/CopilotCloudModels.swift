@@ -5,21 +5,14 @@ public protocol CloudCommandRunner: Sendable {
     /// `environment` nil = the default child environment. A custom one must start from
     /// `BinaryLocator.childEnvironment(for:)` so `PATH` (node, amp, …) is preserved.
     func run(
-        _ executable: URL,
-        arguments: [String],
-        stdin: String?,
-        cwd: URL?,
-        environment: [String: String]?,
-        onLine: (@Sendable (String) -> Void)?
+        _ executable: URL, arguments: [String], stdin: String?, cwd: URL?,
+        environment: [String: String]?, onLine: (@Sendable (String) -> Void)?
     ) async throws -> ProcessResult
 }
 
 extension CloudCommandRunner {
     public func run(
-        _ executable: URL,
-        arguments: [String],
-        stdin: String?,
-        cwd: URL?,
+        _ executable: URL, arguments: [String], stdin: String?, cwd: URL?,
         onLine: (@Sendable (String) -> Void)?
     ) async throws -> ProcessResult {
         try await run(executable, arguments: arguments, stdin: stdin, cwd: cwd, environment: nil, onLine: onLine)
@@ -34,12 +27,8 @@ public struct ProcessCloudCommandRunner: CloudCommandRunner {
     }
 
     public func run(
-        _ executable: URL,
-        arguments: [String],
-        stdin: String?,
-        cwd: URL?,
-        environment: [String: String]?,
-        onLine: (@Sendable (String) -> Void)?
+        _ executable: URL, arguments: [String], stdin: String?, cwd: URL?,
+        environment: [String: String]?, onLine: (@Sendable (String) -> Void)?
     ) async throws -> ProcessResult {
         try await ProcessRunner.run(
             executable, arguments: arguments, stdin: stdin, cwd: cwd, environment: environment, onLine: onLine
@@ -327,10 +316,6 @@ public enum CloudTaskFormatter {
     }
 
     private static func escapeHTML(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "'", with: "&#39;")
+        SemanticZoomHTMLParser.escape(text).replacingOccurrences(of: "'", with: "&#39;")
     }
 }
