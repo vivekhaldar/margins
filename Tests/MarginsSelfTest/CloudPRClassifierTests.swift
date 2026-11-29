@@ -106,6 +106,15 @@ func runCloudPRClassifierTests() {
             ("Add tests for the parser without touching the source", true),
             ("Write tests for SyncEngine but don't change the code", true),
             ("Fix the parser but don't touch the main app", true), ("Make sure you open a PR", true),
+            ("There's no open PR for this yet. Fix the crash and open one.", true),
+            ("The sidebar crashes when a task has no PR. Fix it.", true), ("Add a placeholder for tasks without a PR", true),
+            ("Add tests without modifying any files in Sources", true),
+            ("Don't change anything in the parser; just add tests for it", true),
+            ("Write tests, don't touch any files in the app target", true),
+            ("Read-only task cards show the PR badge. Fix it.", true), ("Read-only check in SyncEngine is wrong; fix it", true),
+            ("Read-only and hidden files are skipped by the importer. Fix that.", true),
+            ("Find the root cause of the crash but don't fix it", false), ("Diagnose the flaky test but don't fix it yet", false),
+            ("Fix X but don't refactor anything", true),
         ]
         for (text, expected) in expectations {
             check(CloudPRClassifier.inferredIntent(of: text) == expected, "\(text) → \(String(describing: expected))")
