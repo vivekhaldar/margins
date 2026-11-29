@@ -50,6 +50,45 @@ extension AppState {
         defaults.string(forKey: "cloudPRPolicy").flatMap(CloudPRPolicy.init(rawValue:)) ?? .auto
     }
 
+    static func readCloudPRDecisionModel(_ defaults: UserDefaults) -> CloudPRDecisionModel {
+        defaults.data(forKey: CloudPRDecisionModel.defaultsKey)
+            .flatMap { try? JSONDecoder().decode(CloudPRDecisionModel.self, from: $0) } ?? CloudPRDecisionModel()
+    }
+
+    /// Settings › Copilot Cloud › Decision model, read straight from preferences so every window agrees.
+    /// The API key is in the Keychain.
+    var cloudPRDecisionModel: CloudPRDecisionModel {
+        get { Self.readCloudPRDecisionModel(defaults) }
+        set {
+            guard newValue != cloudPRDecisionModel, let data = try? JSONEncoder().encode(newValue) else { return }
+            objectWillChange.send()
+            defaults.set(data, forKey: CloudPRDecisionModel.defaultsKey)
+        }
+    }
+
+    /// Bounds the whole decision call; the provider's own 300-second request timeout is meant for edits.
+    static let cloudPRDecisionSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = CloudPRDecider.timeout
+        return URLSession(configuration: configuration)
+    }()
+
+    /// Nil until Settings has a base URL and model for the decision model.
+    var cloudPRDecisionProvider: ModelProvider? {
+        guard let url = cloudPRDecisionModel.endpoint else { return nil }
+        return OpenAICompatibleProvider(displayName: "PR decision model", baseURL: url,
+                                        apiKey: Keychain.get(CloudPRDecisionModel.keychainAccount),
+                                        session: Self.cloudPRDecisionSession)
+    }
+
+    /// Resolves `create_pull_request` for a Copilot Cloud task from the policy and, in Auto, the decision model.
+    func decideCloudPR(_ instruction: String, excerpt: String?, context: CloudInvocationContext) async -> CloudPRDecision {
+        let policy = cloudPRPolicy
+        return await CloudPRDecider.decide(instruction: instruction, excerpt: excerpt, context: context, policy: policy,
+                                           provider: policy == .auto ? cloudPRDecisionProvider : nil,
+                                           model: cloudPRDecisionModel.modelID)
+    }
+
     func setModel(_ model: String, for id: UUID) {
         guard let i = providers.firstIndex(where: { $0.id == id }) else { return }
         providers[i].model = model

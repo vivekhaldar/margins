@@ -206,6 +206,8 @@ struct CloudTaskCardSection: View {
     /// Copilot only: the `create_pull_request` mode chosen at submission.
     private var modeBadge: some View {
         let pr = task.createPullRequest
+        let mode = pr ? "May commit changes and open a pull request" : "Answers without changing the repository"
+        let help = task.pullRequestReason.map { "\(mode)\n\n\($0)" } ?? mode
         return Label(pr ? "PR" : "Read-only", systemImage: pr ? "arrow.triangle.pull" : "eye")
             .uiFont(.caption2)
             .padding(.horizontal, 5)
@@ -213,7 +215,7 @@ struct CloudTaskCardSection: View {
             .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.4)))
             .foregroundStyle(.secondary)
             .fixedSize()
-            .help(pr ? "May commit changes and open a pull request" : "Answers without changing the repository")
+            .help(help)
     }
 
     private var pillColor: Color {

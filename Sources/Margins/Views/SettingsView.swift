@@ -132,16 +132,9 @@ private struct CloudBackendDetail: View {
                 LabeledContent(binary, value: BinaryLocator.locate(binary)?.path ?? "Not found").textSelection(.enabled)
                 CloudAuthCheck(backend: backend, issue: state.cloudAuthIssue(for: backend), authOnly: true)
             }
-            Section("Run defaults") {
-                switch backend {
-                case .copilot:
-                    Picker("Pull requests", selection: $state.cloudPRPolicy) {
-                        ForEach(CloudPRPolicy.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    Text(state.cloudPRPolicy.detail).font(.caption).foregroundStyle(.secondary)
-                case .amp: Toggle("Detached by default", isOn: $state.ampDefaultDetached)
-                }
+            switch backend {
+            case .copilot: CloudPRSettingsSection()
+            case .amp: Section("Run defaults") { Toggle("Detached by default", isOn: $state.ampDefaultDetached) }
             }
         }
         .formStyle(.grouped)

@@ -58,7 +58,8 @@ func runCloudModelTests() {
             cloudState: "in_progress",
             pullRequestURL: "https://github.com/vivekhaldar/margins/pull/42",
             lastCheckedAt: checkedAt,
-            createPullRequest: true
+            createPullRequest: true,
+            pullRequestReason: "Needs a code change."
         )
         let intent = Intent(step: 1, text: "Audit sync engine", status: .working, provider: "Copilot Cloud", cloudTask: ref)
         let doc = MarginsDocument(html: "<h1>Notes</h1>", intents: [intent], versions: [], nextStep: 2)
@@ -66,6 +67,9 @@ func runCloudModelTests() {
         let decoded = try MarginsDocument.decode(encoded)
         check(decoded.intents.count == 1, "round-trip preserves intent count")
         check(decoded.intents[0].cloudTask == ref, "round-trip preserves CloudTaskRef fields")
+        let legacyRef = #"{"repo":"o/r","baseRef":"main","taskID":"t","htmlURL":"","cloudState":"completed","createPullRequest":false}"#
+        let oldRef = try JSONDecoder().decode(CloudTaskRef.self, from: Data(legacyRef.utf8))
+        check(oldRef.pullRequestReason == nil && !oldRef.createPullRequest, "CloudTaskRef without a PR reason still decodes")
 
         // Legacy document JSON without `cloudTask` must decode cleanly with `cloudTask == nil`.
         let legacyJSON = """

@@ -61,13 +61,11 @@ Copilot's `create_pull_request` is fixed when the task is created, and a PR-enab
 
 - *Always* opens a PR for every task.
 - *Never* opens no PRs.
-- *Auto* (the default) uses `CloudPRClassifier` (in `MarginsCore`), a set of fast deterministic rules with no model call:
-  - Explicit phrasing wins: *no PR*, *read-only* (about the task, not code like "a read-only folder") and *don't edit* run read-only, and *open a PR* opens one.
-  - Otherwise, code-change verbs such as *fix*, *add* or *refactor* open a PR.
-  - Questions and analysis requests such as *explain*, *audit* or *why does…* run read-only.
-  - Anything still ambiguous follows where it was launched: the composer opens a PR, while selection threads and ⌘↩ paragraph prompts run read-only.
+- *Auto* (the default) asks a **decision model** once per task, before launch, through `CloudPRDecider` (in `MarginsCore`). There is no keyword matching: the model reads the instruction, where it was launched (composer, selection thread or ⌘↩ paragraph prompt) and the document excerpt, and returns `{"create_pull_request": bool, "reason": "…"}` as strict JSON.
+  - Configure it under **Decision model**: any OpenAI-compatible Chat Completions endpoint (base URL, defaulting to `https://api.openai.com/v1`), a model ID, and an API key stored in the macOS **Keychain** (never in preferences or documents). **Test decision** sends a sample instruction.
+  - The call is capped at 15 seconds. If no model is configured or the call fails, the launch still goes ahead using the context default: the composer opens a PR, while selection threads and paragraph prompts run read-only.
 
-Read-only tasks get a guardrail appended to the prompt. Each Copilot task card shows **PR** or **Read-only**. The old *Open PR by default* setting is not migrated, so existing users start on *Auto*.
+Read-only tasks get a guardrail appended to the prompt. Each Copilot task card shows **PR** or **Read-only**; hover over it to see the model's reason, or why the default was used. The old *Open PR by default* setting is not migrated, so existing users start on *Auto*.
 
 ### Anything else: OpenAI-compatible HTTP
 

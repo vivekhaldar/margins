@@ -113,21 +113,17 @@ extension AppState {
         doc.intents.append(intent)
         let intentID = intent.id
         let session = documentSessionID
-        let createPR = CloudPRClassifier.shouldCreatePR(instruction: text, context: .init(inThread: thread != nil, onParagraph: paragraphBlockID != nil), policy: cloudPRPolicy)
+        let context = CloudInvocationContext(inThread: thread != nil, onParagraph: paragraphBlockID != nil)
         let client = cloudClient
 
         Task {
             if let paragraphBlockID { await editor.setParagraphWorking(step: step, blockID: paragraphBlockID) }
             do {
                 let excerpt = await cloudExcerpt(thread: thread)
+                let decision = await decideCloudPR(text, excerpt: excerpt, context: context)
                 guard documentSessionID == session else { return }
-                let request = CloudTaskRequest(
-                    repo: repo,
-                    baseRef: baseRef,
-                    instruction: text,
-                    excerpt: excerpt,
-                    createPullRequest: createPR
-                )
+                let request = CloudTaskRequest(repo: repo, baseRef: baseRef, instruction: text, excerpt: excerpt,
+                                               createPullRequest: decision.createPullRequest)
                 let snapshot = try await client.startTask(request)
                 guard documentSessionID == session else { return }
                 let ref = CloudTaskRef(
@@ -138,7 +134,8 @@ extension AppState {
                     sessionID: snapshot.sessionID,
                     cloudState: snapshot.state,
                     lastCheckedAt: Date(),
-                    createPullRequest: createPR,
+                    createPullRequest: decision.createPullRequest,
+                    pullRequestReason: decision.reason,
                     paragraphBlockID: paragraphBlockID
                 )
                 updateCloudIntent(intentID) { $0.cloudTask = ref }
