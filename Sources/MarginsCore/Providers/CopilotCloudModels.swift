@@ -120,6 +120,8 @@ public struct CloudTaskSnapshot: Equatable, Sendable {
     /// Non-empty `sessions[].prompt` values (only present on the single-task GET).
     public var sessionPrompts: [String]
     public var creatorID: Int64?
+    /// Model GitHub ran the newest session on (only present on the single-task GET).
+    public var model: String?
 
     public init(
         taskID: String,
@@ -129,7 +131,8 @@ public struct CloudTaskSnapshot: Equatable, Sendable {
         createdAt: Date? = nil,
         prompt: String? = nil,
         sessionPrompts: [String] = [],
-        creatorID: Int64? = nil
+        creatorID: Int64? = nil,
+        model: String? = nil
     ) {
         self.taskID = taskID
         self.htmlURL = htmlURL
@@ -139,6 +142,49 @@ public struct CloudTaskSnapshot: Equatable, Sendable {
         self.prompt = prompt
         self.sessionPrompts = sessionPrompts
         self.creatorID = creatorID
+        self.model = model
+    }
+}
+
+/// A Copilot Cloud model choice. GitHub has no endpoint listing cloud-agent models, so Margins ships the IDs
+/// documented for `POST /agents/repos/{owner}/{repo}/tasks` and accepts any other ID typed by the user.
+public struct CopilotCloudModel: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    /// Label for the empty ID, which omits `model` so GitHub picks its server-side default.
+    public static let defaultLabel = "Default (GitHub)"
+
+    public static let curated: [CopilotCloudModel] = [
+        CopilotCloudModel(id: "claude-sonnet-5.5", name: "Claude Sonnet 5.5"),
+        CopilotCloudModel(id: "claude-opus-5.5", name: "Claude Opus 5.5"),
+        CopilotCloudModel(id: "claude-sonnet-5", name: "Claude Sonnet 5"),
+        CopilotCloudModel(id: "gpt-6.1-sol", name: "GPT-6.1-Sol"),
+        CopilotCloudModel(id: "gpt-6-luna", name: "GPT-6-Luna"),
+        CopilotCloudModel(id: "gpt-5.3-codex", name: "GPT-5.3-Codex"),
+    ]
+
+    /// Short label for a model ID, also accepting the `sweagent-capi:<id>` form reported in `sessions[].model`.
+    public static func displayName(for raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return defaultLabel }
+        let bare = trimmed.split(separator: ":").last.map(String.init) ?? trimmed
+        return curated.first { $0.id.caseInsensitiveCompare(bare) == .orderedSame }?.name ?? bare
+    }
+
+    /// Picker entries: the GitHub default, then `current` when it is a custom ID, then the curated models.
+    public static func options(including current: String) -> [CopilotCloudModel] {
+        var options = [CopilotCloudModel(id: "", name: defaultLabel)]
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, !curated.contains(where: { $0.id == current }) {
+            options.append(CopilotCloudModel(id: current, name: trimmed))
+        }
+        return options + curated
     }
 }
 

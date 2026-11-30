@@ -26,12 +26,35 @@ public enum CloudTaskLifecycle {
         ref.cloudState = snapshot.state
         if !snapshot.htmlURL.isEmpty { ref.htmlURL = snapshot.htmlURL }
         if let sessionID = snapshot.sessionID { ref.sessionID = sessionID }
+        if let model = snapshot.model { ref.model = model }
         ref.lastCheckedAt = date
         intent.cloudTask = ref
         if intent.status != .pending && intent.status != .reviewed {
             intent.status = next.intentStatus
         }
         return CloudSnapshotTransition(previousState: previous, newState: next)
+    }
+
+    /// The ref recorded once GitHub accepts a task. The model GitHub reports wins over the requested one.
+    public static func newRef(
+        for request: CloudTaskRequest,
+        snapshot: CloudTaskSnapshot,
+        paragraphBlockID: String?,
+        at date: Date = Date()
+    ) -> CloudTaskRef {
+        let requested = request.model?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CloudTaskRef(
+            repo: request.repo,
+            baseRef: request.baseRef,
+            taskID: snapshot.taskID,
+            htmlURL: snapshot.htmlURL,
+            sessionID: snapshot.sessionID,
+            cloudState: snapshot.state,
+            lastCheckedAt: date,
+            createPullRequest: request.createPullRequest,
+            paragraphBlockID: paragraphBlockID,
+            model: snapshot.model ?? (requested?.isEmpty == false ? requested : nil)
+        )
     }
 
     /// Records what a finished (or attention-needing) task produced: PR link, the agent's answer, or the error.

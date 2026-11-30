@@ -61,6 +61,7 @@ extension AppState {
         let enabled = Self.readEnabledCloudBackends(defaults)
         let createPR = defaults.bool(forKey: "cloudDefaultCreatePR")
         let detached = defaults.bool(forKey: "ampDefaultDetached")
+        let model = defaults.string(forKey: "cloudDefaultModel") ?? ""
         if let data = defaults.data(forKey: "providers"),
            let stored = try? JSONDecoder().decode([ProviderConfig].self, from: data),
            !stored.isEmpty, providers != stored {
@@ -71,6 +72,7 @@ extension AppState {
         if enabledCloudBackends != enabled { enabledCloudBackends = enabled }
         if cloudDefaultCreatePR != createPR { cloudDefaultCreatePR = createPR }
         if ampDefaultDetached != detached { ampDefaultDetached = detached }
+        if cloudDefaultModel != model { cloudDefaultModel = model }
     }
 
     func persistProviders() {

@@ -313,7 +313,8 @@ public struct CopilotCloudClient: Sendable {
         let createdAt = nonEmptyString(obj["created_at"] ?? obj["createdAt"]).flatMap(parseISO8601)
         let prompt = nonEmptyString(obj["prompt"])
         let sessions = obj["sessions"] as? [[String: Any]] ?? []
-        let sessionID = newestSessionID(in: sessions)
+        let newest = newestSession(in: sessions)
+        let sessionID = newest.flatMap(sessionIdentifier)
             ?? nonEmptyString(obj["session_id"] ?? obj["sessionId"])
         let creator = obj["creator"] as? [String: Any]
         let creatorID = (creator?["id"] as? NSNumber)?.int64Value
@@ -325,18 +326,21 @@ public struct CopilotCloudClient: Sendable {
             createdAt: createdAt,
             prompt: prompt,
             sessionPrompts: sessions.compactMap { nonEmptyString($0["prompt"]) },
-            creatorID: creatorID
+            creatorID: creatorID,
+            model: nonEmptyString(newest?["model"]) ?? nonEmptyString(obj["model"])
         )
     }
 
-    private static func newestSessionID(in sessions: [[String: Any]]) -> String? {
-        guard !sessions.isEmpty else { return nil }
-        let indexed = sessions.enumerated().compactMap { index, item -> (index: Int, id: String, date: Date?)? in
-            guard let id = nonEmptyString(item["id"] ?? item["session_id"] ?? item["sessionId"]) else { return nil }
+    private static func sessionIdentifier(_ session: [String: Any]) -> String? {
+        nonEmptyString(session["id"] ?? session["session_id"] ?? session["sessionId"])
+    }
+
+    private static func newestSession(in sessions: [[String: Any]]) -> [String: Any]? {
+        let indexed = sessions.enumerated().compactMap { index, item -> (index: Int, item: [String: Any], date: Date?)? in
+            guard sessionIdentifier(item) != nil else { return nil }
             let rawDate = nonEmptyString(item["updated_at"] ?? item["created_at"] ?? item["started_at"] ?? item["createdAt"])
-            return (index, id, rawDate.flatMap(parseISO8601))
+            return (index, item, rawDate.flatMap(parseISO8601))
         }
-        guard !indexed.isEmpty else { return nil }
         let newest = indexed.max { lhs, rhs in
             switch (lhs.date, rhs.date) {
             case let (l?, r?): return l == r ? lhs.index < rhs.index : l < r
@@ -345,7 +349,7 @@ public struct CopilotCloudClient: Sendable {
             case (nil, nil): return lhs.index < rhs.index
             }
         }
-        return newest?.id
+        return newest?.item
     }
 
     private static func validateRepo(_ raw: String) throws -> String {

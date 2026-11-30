@@ -114,6 +114,7 @@ extension AppState {
         let intentID = intent.id
         let session = documentSessionID
         let createPR = cloudCreatePR
+        let model = cloudModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let client = cloudClient
 
         Task {
@@ -126,21 +127,12 @@ extension AppState {
                     baseRef: baseRef,
                     instruction: text,
                     excerpt: excerpt,
-                    createPullRequest: createPR
+                    createPullRequest: createPR,
+                    model: model.isEmpty ? nil : model
                 )
                 let snapshot = try await client.startTask(request)
                 guard documentSessionID == session else { return }
-                let ref = CloudTaskRef(
-                    repo: repo,
-                    baseRef: baseRef,
-                    taskID: snapshot.taskID,
-                    htmlURL: snapshot.htmlURL,
-                    sessionID: snapshot.sessionID,
-                    cloudState: snapshot.state,
-                    lastCheckedAt: Date(),
-                    createPullRequest: createPR,
-                    paragraphBlockID: paragraphBlockID
-                )
+                let ref = CloudTaskLifecycle.newRef(for: request, snapshot: snapshot, paragraphBlockID: paragraphBlockID)
                 updateCloudIntent(intentID) { $0.cloudTask = ref }
                 saveNow()
                 if CloudTaskState(rawState: snapshot.state).shouldPoll {

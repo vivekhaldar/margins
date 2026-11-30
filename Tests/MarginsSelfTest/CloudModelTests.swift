@@ -372,3 +372,80 @@ func runCloudModelTests() {
     }
 
 }
+
+func runCopilotCloudModelSelectionTests() {
+    test("Copilot Cloud model selection: payload, snapshot parsing, ref seeding, and legacy decode") {
+        func payload(_ model: String?) throws -> [String: Any]? {
+            let request = CloudTaskRequest(repo: "octo/repo", baseRef: "main", instruction: "Explain", model: model)
+            let json = try CopilotCloudClient.buildStartPayload(for: request).json
+            return try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        }
+        check(try payload("  gpt-5.4\n")?["model"] as? String == "gpt-5.4", "model is trimmed into the payload")
+        check(try payload(nil)?["model"] == nil, "nil model is omitted (GitHub default)")
+        check(try payload("")?["model"] == nil, "empty model is omitted (GitHub default)")
+        check(try payload(" \n ")?["model"] == nil, "whitespace-only model is omitted (GitHub default)")
+
+        let taskJSON = """
+        {"id": "task-1", "state": "in_progress", "model": "top-level",
+         "sessions": [
+           {"id": "s-old", "created_at": "2026-10-01T10:00:00Z", "model": "sweagent-capi:gpt-5.4"},
+           {"id": "s-new", "created_at": "2026-10-01T10:05:00Z", "model": "sweagent-capi:gpt-6-luna"}
+         ]}
+        """
+        let snapshot = try CopilotCloudClient.parseTaskSnapshot(from: Data(taskJSON.utf8))
+        check(snapshot.sessionID == "s-new" && snapshot.model == "sweagent-capi:gpt-6-luna", "model comes from the newest session")
+        let topLevel = try CopilotCloudClient.parseTaskSnapshot(from: Data(#"{"id":"t","state":"queued","model":"gpt-5.4"}"#.utf8))
+        check(topLevel.model == "gpt-5.4", "top-level model is the fallback without sessions")
+        let noModel = try CopilotCloudClient.parseTaskSnapshot(from: Data(#"{"id":"t","state":"queued","sessions":[{"id":"s","model":""}]}"#.utf8))
+        check(noModel.model == nil, "missing or empty model parses as nil")
+
+        let request = CloudTaskRequest(repo: "octo/repo", baseRef: "main", instruction: "Explain", createPullRequest: true, model: "gpt-5.4")
+        let accepted = CloudTaskSnapshot(taskID: "task-1", htmlURL: "https://github.com/t", state: "queued", sessionID: "s1")
+        let launchedAt = Date(timeIntervalSince1970: 1_730_000_000)
+        let seeded = CloudTaskLifecycle.newRef(for: request, snapshot: accepted, paragraphBlockID: "b1", at: launchedAt)
+        check(seeded.model == "gpt-5.4" && seeded.repo == "octo/repo" && seeded.baseRef == "main", "ref is seeded with the requested model")
+        check(seeded.taskID == "task-1" && seeded.sessionID == "s1" && seeded.createPullRequest && seeded.paragraphBlockID == "b1",
+              "ref carries task identity and launch options")
+        check(seeded.lastCheckedAt == launchedAt && seeded.cloudState == "queued", "ref records launch time and state")
+        var reported = accepted
+        reported.model = "sweagent-capi:gpt-5.4"
+        check(CloudTaskLifecycle.newRef(for: request, snapshot: reported, paragraphBlockID: nil).model == "sweagent-capi:gpt-5.4",
+              "the model GitHub reports wins over the requested one")
+        var defaultRequest = request
+        defaultRequest.model = "  "
+        check(CloudTaskLifecycle.newRef(for: defaultRequest, snapshot: accepted, paragraphBlockID: nil).model == nil,
+              "GitHub default leaves the ref model unset until reported")
+
+        var intent = Intent(step: 1, text: "Explain", status: .working, provider: "Copilot Cloud", cloudTask: seeded)
+        var polled = accepted
+        polled.state = "in_progress"
+        CloudTaskLifecycle.apply(polled, to: &intent)
+        check(intent.cloudTask?.model == "gpt-5.4", "polls without a model keep the seeded one")
+        polled.model = "sweagent-capi:gpt-6-luna"
+        CloudTaskLifecycle.apply(polled, to: &intent)
+        check(intent.cloudTask?.model == "sweagent-capi:gpt-6-luna", "polls update the ref with the reported model")
+
+        let encoded = try JSONEncoder().encode(seeded)
+        check(try JSONDecoder().decode(CloudTaskRef.self, from: encoded) == seeded, "CloudTaskRef round-trips model")
+        let legacy = #"{"repo":"octo/repo","baseRef":"main","taskID":"t","htmlURL":"","cloudState":"completed","createPullRequest":false}"#
+        let legacyRef = try JSONDecoder().decode(CloudTaskRef.self, from: Data(legacy.utf8))
+        check(legacyRef.model == nil && legacyRef.taskID == "t", "legacy CloudTaskRef without model decodes cleanly")
+    }
+
+    test("CopilotCloudModel display names and picker options") {
+        check(CopilotCloudModel.displayName(for: "") == CopilotCloudModel.defaultLabel, "empty model shows the GitHub default label")
+        check(CopilotCloudModel.displayName(for: "claude-sonnet-5.5") == "Claude Sonnet 5.5", "curated IDs show their names")
+        check(CopilotCloudModel.displayName(for: "sweagent-capi:gpt-5.3-codex") == "GPT-5.3-Codex", "sweagent-capi prefix is stripped")
+        check(CopilotCloudModel.displayName(for: " my-model ") == "my-model", "custom IDs show as typed")
+        check(CopilotCloudModel.curated.allSatisfy { !$0.id.isEmpty && $0.id == $0.id.lowercased() } &&
+              Set(CopilotCloudModel.curated.map(\.id)).count == CopilotCloudModel.curated.count,
+              "curated IDs are unique, non-empty short IDs")
+
+        let defaults = CopilotCloudModel.options(including: "")
+        check(defaults.first?.id == "" && defaults.count == CopilotCloudModel.curated.count + 1, "default options are GitHub default + curated")
+        check(CopilotCloudModel.options(including: "gpt-5.3-codex").count == defaults.count, "curated selection adds no custom entry")
+        let custom = CopilotCloudModel.options(including: "my-model")
+        check(custom.count == defaults.count + 1 && custom[1] == CopilotCloudModel(id: "my-model", name: "my-model"),
+              "custom selection is listed after the default")
+    }
+}

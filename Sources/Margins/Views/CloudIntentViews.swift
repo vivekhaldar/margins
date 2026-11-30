@@ -44,7 +44,9 @@ struct CloudComposerOptions: View {
         guard !repo.isEmpty else { return "Set cloud repository" }
         if isAmp { return "\(repo) · \(state.ampDetached ? "Detached" : "Streaming")" }
         let branch = state.cloudBaseRef.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(repo) · \(branch.isEmpty ? "Set base branch" : branch)"
+        let base = "\(repo) · \(branch.isEmpty ? "Set base branch" : branch)"
+        let model = state.cloudModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty ? base : "\(base) · \(CopilotCloudModel.displayName(for: model))"
     }
 
     private var runOptions: some View {
@@ -63,6 +65,8 @@ struct CloudComposerOptions: View {
                 }
             }
 
+            if !isAmp { modelPicker }
+
             modeToggle
 
             if state.cloudDirtyFilesCount > 0 {
@@ -80,6 +84,18 @@ struct CloudComposerOptions: View {
                 CloudAuthCheck(backend: backend, issue: authIssue, authOnly: false)
             }
         }
+    }
+
+    private var modelPicker: some View {
+        Picker("Model", selection: $state.cloudModel) {
+            ForEach(CopilotCloudModel.options(including: state.cloudModel)) { model in
+                Text(model.name).tag(model.id)
+            }
+        }
+        .labelsHidden()
+        .controlSize(UITypography.controlSize(for: zoom, compact: true))
+        .uiFont(.caption)
+        .help("Copilot Cloud model for this task (set custom IDs in Settings)")
     }
 
     private var modeToggle: some View {
@@ -179,11 +195,12 @@ struct CloudTaskCardSection: View {
                 ProgressView().controlSize(UITypography.controlSize(for: zoom, compact: true))
             }
             cloudPill
-            Text(isAmp || task.baseRef.isEmpty ? task.repo : "\(task.repo) · \(task.baseRef)")
+            Text(taskDetail)
                 .uiFont(.caption2, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(taskDetail)
             Spacer()
             if taskState.shouldPoll {
                 Text(intent.createdAt, style: .relative)
@@ -191,6 +208,15 @@ struct CloudTaskCardSection: View {
                     .foregroundStyle(.tertiary)
             }
         }
+    }
+
+    /// `repo · base · model` for Copilot Cloud; the model is the one GitHub reports once known.
+    private var taskDetail: String {
+        guard !isAmp else { return task.repo }
+        var parts = [task.repo]
+        if !task.baseRef.isEmpty { parts.append(task.baseRef) }
+        if let model = task.model, !model.isEmpty { parts.append(CopilotCloudModel.displayName(for: model)) }
+        return parts.joined(separator: " · ")
     }
 
     private var cloudPill: some View {
