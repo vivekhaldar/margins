@@ -28,6 +28,7 @@ runSyncTests()
 runCloudModelTests()
 runCopilotCloudModelSelectionTests()
 runCloudClientTests()
+runCloudPRDeciderTests()
 runAmpTests()
 
 print(failures == 0 ? "✓ \(passes) checks passed" : "\(failures) failed, \(passes) passed")

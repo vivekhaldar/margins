@@ -132,18 +132,9 @@ private struct CloudBackendDetail: View {
                 LabeledContent(binary, value: BinaryLocator.locate(binary)?.path ?? "Not found").textSelection(.enabled)
                 CloudAuthCheck(backend: backend, issue: state.cloudAuthIssue(for: backend), authOnly: true)
             }
-            Section("Run defaults") {
-                switch backend {
-                case .copilot:
-                    Toggle("Open PR by default", isOn: $state.cloudDefaultCreatePR)
-                    TextField("Default model", text: $state.cloudDefaultModel, prompt: Text("GitHub default"))
-                    Picker("Known models", selection: $state.cloudDefaultModel) {
-                        ForEach(CopilotCloudModel.options(including: state.cloudDefaultModel)) { Text($0.name).tag($0.id) }
-                    }
-                    Text("GitHub doesn't list cloud models; enter any model ID your Copilot plan allows.")
-                        .font(.caption).foregroundStyle(.secondary)
-                case .amp: Toggle("Detached by default", isOn: $state.ampDefaultDetached)
-                }
+            switch backend {
+            case .copilot: CloudPRSettingsSection()
+            case .amp: Section("Run defaults") { Toggle("Detached by default", isOn: $state.ampDefaultDetached) }
             }
         }
         .formStyle(.grouped)

@@ -59,6 +59,16 @@ The API key comes from `pass show AMPCODE/API_KEY` (first line), falling back to
 
 Copilot Cloud uses GitHub's default model unless you pick one in the **Agent** menu, the composer's run options, or **Settings → Providers → Copilot Cloud → Default model**. Margins sends the short model ID (for example `claude-sonnet-5.5`) as `model` in `POST /agents/repos/{owner}/{repo}/tasks` and omits it for the default. GitHub has no API that lists cloud models, so Margins ships a curated list of verified IDs and also accepts a custom ID in Settings. Which IDs work depends on your Copilot plan and organization policy. If GitHub rejects an ID (it returns HTTP `400` with `upstream_invalid_argument`), the launch fails and the card shows GitHub's error. Task cards show the model GitHub reports in `sessions[].model`.
 
+Copilot's `create_pull_request` is fixed when the task is created, and a PR-enabled task opens a draft PR right away, even if the run changes nothing. So Margins decides it before submitting, using **Settings → Providers → Copilot Cloud → Pull requests**:
+
+- *Always* opens a PR for every task.
+- *Never* opens no PRs.
+- *Auto* (the default) asks a **decision model** once per task, before launch, through `CloudPRDecider` (in `MarginsCore`). There is no keyword matching: the model reads the instruction, where it was launched (composer, selection thread or ⌘↩ paragraph prompt) and the document excerpt, and returns `{"create_pull_request": bool, "reason": "…"}` as strict JSON.
+  - Configure a dedicated endpoint under **Decision model** (base URL defaulting to `https://api.openai.com/v1`, model ID, and API key in the macOS **Keychain**), or leave it blank to automatically reuse your first enabled OpenAI-compatible provider. **Test decision** sends a sample instruction.
+  - The call is capped at 15 seconds. If no model is configured or the call fails, the launch still goes ahead using the context default: the composer opens a PR, while selection threads and paragraph prompts run read-only.
+
+Read-only tasks get a guardrail appended to the prompt. Each Copilot task card shows **PR** or **Read-only**; hover over it to see the model's reason, or why the default was used. The old *Open PR by default* setting is not migrated, so existing users start on *Auto*.
+
 ### Anything else: OpenAI-compatible HTTP
 
 Base URL + optional API key (stored in the macOS **Keychain**) + model. This covers OpenAI/Azure/OpenRouter API keys and **local** servers such as Ollama (`http://localhost:11434/v1`) and LM Studio with no key.

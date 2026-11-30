@@ -125,6 +125,8 @@ public struct CloudTaskRef: Codable, Equatable, Sendable {
     public var pullRequestURL: String?
     public var lastCheckedAt: Date?
     public var createPullRequest: Bool
+    /// Why `createPullRequest` was chosen (decision model, policy, or fallback); nil in older documents.
+    public var pullRequestReason: String?
     /// Block ID of the document paragraph when launched via direct `⌘↩` prompt.
     public var paragraphBlockID: String?
     /// Nil in documents written before Amp support; read through `resolvedBackend`.
@@ -144,6 +146,7 @@ public struct CloudTaskRef: Codable, Equatable, Sendable {
         pullRequestURL: String? = nil,
         lastCheckedAt: Date? = nil,
         createPullRequest: Bool = false,
+        pullRequestReason: String? = nil,
         paragraphBlockID: String? = nil,
         backend: CloudBackend? = nil,
         model: String? = nil
@@ -157,6 +160,7 @@ public struct CloudTaskRef: Codable, Equatable, Sendable {
         self.pullRequestURL = pullRequestURL
         self.lastCheckedAt = lastCheckedAt
         self.createPullRequest = createPullRequest
+        self.pullRequestReason = pullRequestReason
         self.paragraphBlockID = paragraphBlockID
         self.backend = backend
         self.model = model

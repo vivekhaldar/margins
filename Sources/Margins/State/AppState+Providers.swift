@@ -46,6 +46,60 @@ extension AppState {
         return Set(stored.compactMap(CloudBackend.init(rawValue:)))
     }
 
+    static func readCloudPRPolicy(_ defaults: UserDefaults) -> CloudPRPolicy {
+        defaults.string(forKey: "cloudPRPolicy").flatMap(CloudPRPolicy.init(rawValue:)) ?? .auto
+    }
+
+    static func readCloudPRDecisionModel(_ defaults: UserDefaults) -> CloudPRDecisionModel {
+        defaults.data(forKey: CloudPRDecisionModel.defaultsKey)
+            .flatMap { try? JSONDecoder().decode(CloudPRDecisionModel.self, from: $0) } ?? CloudPRDecisionModel()
+    }
+
+    /// Settings › Copilot Cloud › Decision model, read straight from preferences so every window agrees.
+    /// The API key is in the Keychain.
+    var cloudPRDecisionModel: CloudPRDecisionModel {
+        get { Self.readCloudPRDecisionModel(defaults) }
+        set {
+            guard newValue != cloudPRDecisionModel, let data = try? JSONEncoder().encode(newValue) else { return }
+            objectWillChange.send()
+            defaults.set(data, forKey: CloudPRDecisionModel.defaultsKey)
+        }
+    }
+
+    /// Bounds the whole decision call; the provider's own 300-second request timeout is meant for edits.
+    static let cloudPRDecisionSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = CloudPRDecider.timeout
+        return URLSession(configuration: configuration)
+    }()
+
+    /// Resolved decision model target: either the dedicated Settings › Decision model or the first
+    /// enabled OpenAI-compatible provider with a valid base URL and model.
+    var resolvedCloudPRDecisionEndpoint: CloudPRDecisionModel.ResolvedEndpoint? {
+        cloudPRDecisionModel.resolve(fallbackProviders: providers)
+    }
+
+    /// Nil until either a dedicated decision model or an OpenAI-compatible provider is configured.
+    var cloudPRDecisionProvider: ModelProvider? {
+        guard let target = resolvedCloudPRDecisionEndpoint else { return nil }
+        return OpenAICompatibleProvider(displayName: target.displayName, baseURL: target.baseURL,
+                                        apiKey: Keychain.get(target.keychainAccount),
+                                        session: Self.cloudPRDecisionSession)
+    }
+
+    /// Resolves `create_pull_request` for a Copilot Cloud task from the policy and, in Auto, the decision model.
+    func decideCloudPR(_ instruction: String, excerpt: String?, context: CloudInvocationContext) async -> CloudPRDecision {
+        let policy = cloudPRPolicy
+        let target = policy == .auto ? resolvedCloudPRDecisionEndpoint : nil
+        let provider = target.map {
+            OpenAICompatibleProvider(displayName: $0.displayName, baseURL: $0.baseURL,
+                                     apiKey: Keychain.get($0.keychainAccount),
+                                     session: Self.cloudPRDecisionSession)
+        }
+        return await CloudPRDecider.decide(instruction: instruction, excerpt: excerpt, context: context, policy: policy,
+                                           provider: provider, model: target?.model ?? "")
+    }
+
     func setModel(_ model: String, for id: UUID) {
         guard let i = providers.firstIndex(where: { $0.id == id }) else { return }
         providers[i].model = model
@@ -59,7 +113,7 @@ extension AppState {
     func reloadProviderSettings() {
         // Snapshot all shared settings before applying changes that can write their defaults.
         let enabled = Self.readEnabledCloudBackends(defaults)
-        let createPR = defaults.bool(forKey: "cloudDefaultCreatePR")
+        let prPolicy = Self.readCloudPRPolicy(defaults)
         let detached = defaults.bool(forKey: "ampDefaultDetached")
         let model = defaults.string(forKey: "cloudDefaultModel") ?? ""
         if let data = defaults.data(forKey: "providers"),
@@ -70,7 +124,7 @@ extension AppState {
             providers = stored
         }
         if enabledCloudBackends != enabled { enabledCloudBackends = enabled }
-        if cloudDefaultCreatePR != createPR { cloudDefaultCreatePR = createPR }
+        if cloudPRPolicy != prPolicy { cloudPRPolicy = prPolicy }
         if ampDefaultDetached != detached { ampDefaultDetached = detached }
         if cloudDefaultModel != model { cloudDefaultModel = model }
     }

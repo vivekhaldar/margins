@@ -40,6 +40,7 @@ public enum CloudTaskLifecycle {
         for request: CloudTaskRequest,
         snapshot: CloudTaskSnapshot,
         paragraphBlockID: String?,
+        pullRequestReason: String? = nil,
         at date: Date = Date()
     ) -> CloudTaskRef {
         let requested = request.model?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -52,6 +53,7 @@ public enum CloudTaskLifecycle {
             cloudState: snapshot.state,
             lastCheckedAt: date,
             createPullRequest: request.createPullRequest,
+            pullRequestReason: pullRequestReason,
             paragraphBlockID: paragraphBlockID,
             model: snapshot.model ?? (requested?.isEmpty == false ? requested : nil)
         )

@@ -28,16 +28,20 @@ public struct GenerationRequest: Sendable {
     public var reasoningEffort: ReasoningEffort?
     /// JSON output constraints; nil requests unconstrained text such as summary HTML.
     public var outputSchema: String?
+    /// Schema name sent to providers that label structured-output schemas (e.g. OpenAI `json_schema.name`).
+    public var outputSchemaName: String
     /// When set (and the policy isn't `.off`), the provider runs as a tool-using agent.
     public var agent: AgentContext?
 
     public init(system: String, prompt: String, model: String? = nil, agent: AgentContext? = nil,
-                reasoningEffort: ReasoningEffort? = nil, outputSchema: String? = EditPlanSchema.json) {
+                reasoningEffort: ReasoningEffort? = nil, outputSchema: String? = EditPlanSchema.json,
+                outputSchemaName: String = "edit_plan") {
         self.system = system
         self.prompt = prompt
         self.model = model
         self.reasoningEffort = reasoningEffort
         self.outputSchema = outputSchema
+        self.outputSchemaName = outputSchemaName
         self.agent = agent
     }
 

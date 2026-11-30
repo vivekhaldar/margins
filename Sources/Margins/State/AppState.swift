@@ -132,12 +132,12 @@ final class AppState: ObservableObject {
     // Cloud agent state: Copilot (logic in AppState+CloudAgents.swift)
     @Published var cloudRepo = ""
     @Published var cloudBaseRef = "main"
-    @Published var cloudCreatePR = false
-    @Published var cloudDefaultCreatePR: Bool {
+    /// Settings › Copilot Cloud › Pull requests. Defaults to `.auto` even when the legacy
+    /// "cloudDefaultCreatePR" switch was on: Auto still opens a PR for code-change instructions.
+    @Published var cloudPRPolicy: CloudPRPolicy {
         didSet {
-            guard cloudDefaultCreatePR != oldValue else { return }
-            defaults.set(cloudDefaultCreatePR, forKey: "cloudDefaultCreatePR")
-            if cloudCreatePR == oldValue { cloudCreatePR = cloudDefaultCreatePR }
+            guard cloudPRPolicy != oldValue else { return }
+            defaults.set(cloudPRPolicy.rawValue, forKey: "cloudPRPolicy")
         }
     }
     /// Copilot Cloud model ID for the next launch; empty = GitHub's server-side default.
@@ -189,13 +189,11 @@ final class AppState: ObservableObject {
         agentTarget = .local(local)
         lastCloudBackend = ud.string(forKey: "lastCloudBackend").flatMap(CloudBackend.init(rawValue:)) ?? .copilot
         enabledCloudBackends = Self.readEnabledCloudBackends(ud)
-        let createPR = ud.bool(forKey: "cloudDefaultCreatePR")
+        cloudPRPolicy = Self.readCloudPRPolicy(ud)
         let detached = ud.bool(forKey: "ampDefaultDetached")
         let model = ud.string(forKey: "cloudDefaultModel") ?? ""
-        cloudDefaultCreatePR = createPR
         ampDefaultDetached = detached
         cloudDefaultModel = model
-        cloudCreatePR = createPR
         ampDetached = detached
         cloudModel = model
         if let data = ud.data(forKey: "fontPreferences"),
