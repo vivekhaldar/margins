@@ -140,6 +140,15 @@ final class AppState: ObservableObject {
             defaults.set(cloudPRPolicy.rawValue, forKey: "cloudPRPolicy")
         }
     }
+    /// Copilot Cloud model ID for the next launch; empty = GitHub's server-side default.
+    @Published var cloudModel = ""
+    @Published var cloudDefaultModel: String {
+        didSet {
+            guard cloudDefaultModel != oldValue else { return }
+            defaults.set(cloudDefaultModel, forKey: "cloudDefaultModel")
+            if cloudModel == oldValue { cloudModel = cloudDefaultModel }
+        }
+    }
     @Published var cloudAuthStatus: CopilotCloudAuthStatus?
     @Published var cloudDirtyFilesCount = 0
     @Published var cloudLogs: [UUID: String] = [:]
@@ -182,8 +191,11 @@ final class AppState: ObservableObject {
         enabledCloudBackends = Self.readEnabledCloudBackends(ud)
         cloudPRPolicy = Self.readCloudPRPolicy(ud)
         let detached = ud.bool(forKey: "ampDefaultDetached")
+        let model = ud.string(forKey: "cloudDefaultModel") ?? ""
         ampDefaultDetached = detached
+        cloudDefaultModel = model
         ampDetached = detached
+        cloudModel = model
         if let data = ud.data(forKey: "fontPreferences"),
            let storedFonts = try? JSONDecoder().decode(FontPreferences.self, from: data) {
             fontPreferences = storedFonts

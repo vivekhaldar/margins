@@ -78,6 +78,41 @@ public struct CloudPRDecisionModel: Codable, Equatable, Sendable {
     }
 
     public var modelID: String { model.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// A resolved OpenAI-compatible target for `CloudPRDecider`: either the dedicated decision model
+    /// or an already-configured OpenAI-compatible provider reused automatically.
+    public struct ResolvedEndpoint: Equatable, Sendable {
+        public var displayName: String
+        public var baseURL: URL
+        public var model: String
+        public var keychainAccount: String
+        public var isFallbackProvider: Bool
+
+        public init(displayName: String, baseURL: URL, model: String, keychainAccount: String, isFallbackProvider: Bool) {
+            self.displayName = displayName
+            self.baseURL = baseURL
+            self.model = model
+            self.keychainAccount = keychainAccount
+            self.isFallbackProvider = isFallbackProvider
+        }
+    }
+
+    /// Uses the dedicated decision model when configured; otherwise reuses the first enabled
+    /// OpenAI-compatible provider that has a valid HTTP(S) base URL and model.
+    public func resolve(fallbackProviders providers: [ProviderConfig]) -> ResolvedEndpoint? {
+        if let url = endpoint {
+            return ResolvedEndpoint(displayName: "PR decision model", baseURL: url, model: modelID,
+                                    keychainAccount: Self.keychainAccount, isFallbackProvider: false)
+        }
+        for provider in providers where provider.enabled && provider.kind == .openAICompatible {
+            let candidate = CloudPRDecisionModel(baseURL: provider.baseURL, model: provider.model)
+            if let url = candidate.endpoint {
+                return ResolvedEndpoint(displayName: provider.name, baseURL: url, model: candidate.modelID,
+                                        keychainAccount: provider.id.uuidString, isFallbackProvider: true)
+            }
+        }
+        return nil
+    }
 }
 
 public struct CloudPRDecision: Equatable, Sendable {
@@ -130,7 +165,8 @@ public enum CloudPRDecider {
         if let excerpt = excerpt?.trimmingCharacters(in: .whitespacesAndNewlines), !excerpt.isEmpty {
             prompt += "\n\nDocument excerpt the instruction refers to:\n<<<\n\(excerpt.prefix(maxExcerptLength))\n>>>"
         }
-        return GenerationRequest(system: system, prompt: prompt, model: model, outputSchema: schema)
+        return GenerationRequest(system: system, prompt: prompt, model: model, outputSchema: schema,
+                                 outputSchemaName: "cloud_pr_decision")
     }
 
     private struct Reply: Decodable {

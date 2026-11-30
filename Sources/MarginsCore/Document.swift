@@ -131,6 +131,8 @@ public struct CloudTaskRef: Codable, Equatable, Sendable {
     public var paragraphBlockID: String?
     /// Nil in documents written before Amp support; read through `resolvedBackend`.
     public var backend: CloudBackend?
+    /// Model requested at launch, replaced by the one GitHub reports; nil = GitHub's default / unknown.
+    public var model: String?
 
     public var resolvedBackend: CloudBackend { backend ?? .copilot }
 
@@ -146,7 +148,8 @@ public struct CloudTaskRef: Codable, Equatable, Sendable {
         createPullRequest: Bool = false,
         pullRequestReason: String? = nil,
         paragraphBlockID: String? = nil,
-        backend: CloudBackend? = nil
+        backend: CloudBackend? = nil,
+        model: String? = nil
     ) {
         self.repo = repo
         self.baseRef = baseRef
@@ -160,6 +163,7 @@ public struct CloudTaskRef: Codable, Equatable, Sendable {
         self.pullRequestReason = pullRequestReason
         self.paragraphBlockID = paragraphBlockID
         self.backend = backend
+        self.model = model
     }
 }
 

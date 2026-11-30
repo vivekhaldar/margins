@@ -73,20 +73,31 @@ extension AppState {
         return URLSession(configuration: configuration)
     }()
 
-    /// Nil until Settings has a base URL and model for the decision model.
+    /// Resolved decision model target: either the dedicated Settings › Decision model or the first
+    /// enabled OpenAI-compatible provider with a valid base URL and model.
+    var resolvedCloudPRDecisionEndpoint: CloudPRDecisionModel.ResolvedEndpoint? {
+        cloudPRDecisionModel.resolve(fallbackProviders: providers)
+    }
+
+    /// Nil until either a dedicated decision model or an OpenAI-compatible provider is configured.
     var cloudPRDecisionProvider: ModelProvider? {
-        guard let url = cloudPRDecisionModel.endpoint else { return nil }
-        return OpenAICompatibleProvider(displayName: "PR decision model", baseURL: url,
-                                        apiKey: Keychain.get(CloudPRDecisionModel.keychainAccount),
+        guard let target = resolvedCloudPRDecisionEndpoint else { return nil }
+        return OpenAICompatibleProvider(displayName: target.displayName, baseURL: target.baseURL,
+                                        apiKey: Keychain.get(target.keychainAccount),
                                         session: Self.cloudPRDecisionSession)
     }
 
     /// Resolves `create_pull_request` for a Copilot Cloud task from the policy and, in Auto, the decision model.
     func decideCloudPR(_ instruction: String, excerpt: String?, context: CloudInvocationContext) async -> CloudPRDecision {
         let policy = cloudPRPolicy
+        let target = policy == .auto ? resolvedCloudPRDecisionEndpoint : nil
+        let provider = target.map {
+            OpenAICompatibleProvider(displayName: $0.displayName, baseURL: $0.baseURL,
+                                     apiKey: Keychain.get($0.keychainAccount),
+                                     session: Self.cloudPRDecisionSession)
+        }
         return await CloudPRDecider.decide(instruction: instruction, excerpt: excerpt, context: context, policy: policy,
-                                           provider: policy == .auto ? cloudPRDecisionProvider : nil,
-                                           model: cloudPRDecisionModel.modelID)
+                                           provider: provider, model: target?.model ?? "")
     }
 
     func setModel(_ model: String, for id: UUID) {
@@ -104,6 +115,7 @@ extension AppState {
         let enabled = Self.readEnabledCloudBackends(defaults)
         let prPolicy = Self.readCloudPRPolicy(defaults)
         let detached = defaults.bool(forKey: "ampDefaultDetached")
+        let model = defaults.string(forKey: "cloudDefaultModel") ?? ""
         if let data = defaults.data(forKey: "providers"),
            let stored = try? JSONDecoder().decode([ProviderConfig].self, from: data),
            !stored.isEmpty, providers != stored {
@@ -114,6 +126,7 @@ extension AppState {
         if enabledCloudBackends != enabled { enabledCloudBackends = enabled }
         if cloudPRPolicy != prPolicy { cloudPRPolicy = prPolicy }
         if ampDefaultDetached != detached { ampDefaultDetached = detached }
+        if cloudDefaultModel != model { cloudDefaultModel = model }
     }
 
     func persistProviders() {

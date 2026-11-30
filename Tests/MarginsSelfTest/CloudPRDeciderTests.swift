@@ -46,7 +46,9 @@ func runCloudPRDeciderTests() {
         check(!CloudPRDecider.request(instruction: "x", excerpt: " \n ", context: .composer, model: "m").prompt.contains("Document excerpt"),
               "blank excerpts are omitted")
         let body = try OpenAICompatibleProvider.requestBody(request, model: "m")
-        let schema = ((body["response_format"] as? [String: Any])?["json_schema"] as? [String: Any])?["schema"] as? [String: Any]
+        let jsonSchema = (body["response_format"] as? [String: Any])?["json_schema"] as? [String: Any]
+        let schema = jsonSchema?["schema"] as? [String: Any]
+        check(jsonSchema?["name"] as? String == "cloud_pr_decision", "OpenAI request uses cloud_pr_decision schema name")
         check(schema?["required"] as? [String] == ["create_pull_request", "reason"], "OpenAI request uses strict decision schema")
 
         check(try CloudPRDecider.parse(#"{"create_pull_request": true, "reason": "Fixes code."}"#)
@@ -68,6 +70,23 @@ func runCloudPRDeciderTests() {
         check(CloudPRDecisionModel(baseURL: " http://localhost:11434/v1 ", model: "m").endpoint?.host == "localhost", "local servers allowed")
         let settings = CloudPRDecisionModel(baseURL: "https://example.com/v1", model: "m")
         check(try JSONDecoder().decode(CloudPRDecisionModel.self, from: JSONEncoder().encode(settings)) == settings, "settings round-trip")
+
+        let disabledOpenAI = ProviderConfig(kind: .openAICompatible, name: "Disabled", enabled: false, baseURL: "https://api.openai.com/v1", model: "gpt-4o")
+        let cliProvider = ProviderConfig(kind: .copilot, name: "Copilot", enabled: true, model: "claude-sonnet-5.5")
+        let incompleteOpenAI = ProviderConfig(kind: .openAICompatible, name: "No Model", enabled: true, baseURL: "https://api.openai.com/v1", model: "")
+        let activeOpenAI = ProviderConfig(kind: .openAICompatible, name: "OpenAI", enabled: true, baseURL: "https://api.openai.com/v1", model: "gpt-4.1-mini")
+        let providers = [disabledOpenAI, cliProvider, incompleteOpenAI, activeOpenAI]
+
+        let reused = CloudPRDecisionModel().resolve(fallbackProviders: providers)
+        check(reused?.isFallbackProvider == true && reused?.displayName == "OpenAI" && reused?.model == "gpt-4.1-mini" &&
+              reused?.keychainAccount == activeOpenAI.id.uuidString,
+              "unconfigured decision model reuses first enabled OpenAI-compatible provider")
+        let dedicated = settings.resolve(fallbackProviders: providers)
+        check(dedicated?.isFallbackProvider == false && dedicated?.model == "m" &&
+              dedicated?.keychainAccount == CloudPRDecisionModel.keychainAccount,
+              "dedicated decision model takes precedence over fallback provider")
+        check(CloudPRDecisionModel().resolve(fallbackProviders: [disabledOpenAI, cliProvider, incompleteOpenAI]) == nil,
+              "returns nil when no dedicated model or usable OpenAI-compatible provider exists")
     }
 
     let semaphore = DispatchSemaphore(value: 0)

@@ -114,6 +114,7 @@ extension AppState {
         let intentID = intent.id
         let session = documentSessionID
         let context = CloudInvocationContext(inThread: thread != nil, onParagraph: paragraphBlockID != nil)
+        let model = cloudModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let client = cloudClient
 
         Task {
@@ -122,21 +123,21 @@ extension AppState {
                 let excerpt = await cloudExcerpt(thread: thread)
                 let decision = await decideCloudPR(text, excerpt: excerpt, context: context)
                 guard documentSessionID == session else { return }
-                let request = CloudTaskRequest(repo: repo, baseRef: baseRef, instruction: text, excerpt: excerpt,
-                                               createPullRequest: decision.createPullRequest)
-                let snapshot = try await client.startTask(request)
-                guard documentSessionID == session else { return }
-                let ref = CloudTaskRef(
+                let request = CloudTaskRequest(
                     repo: repo,
                     baseRef: baseRef,
-                    taskID: snapshot.taskID,
-                    htmlURL: snapshot.htmlURL,
-                    sessionID: snapshot.sessionID,
-                    cloudState: snapshot.state,
-                    lastCheckedAt: Date(),
+                    instruction: text,
+                    excerpt: excerpt,
                     createPullRequest: decision.createPullRequest,
-                    pullRequestReason: decision.reason,
-                    paragraphBlockID: paragraphBlockID
+                    model: model.isEmpty ? nil : model
+                )
+                let snapshot = try await client.startTask(request)
+                guard documentSessionID == session else { return }
+                let ref = CloudTaskLifecycle.newRef(
+                    for: request,
+                    snapshot: snapshot,
+                    paragraphBlockID: paragraphBlockID,
+                    pullRequestReason: decision.reason
                 )
                 updateCloudIntent(intentID) { $0.cloudTask = ref }
                 saveNow()
