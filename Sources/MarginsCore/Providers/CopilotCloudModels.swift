@@ -161,13 +161,12 @@ public struct CopilotCloudModel: Identifiable, Equatable, Sendable {
     public static let defaultLabel = "Default (GitHub)"
 
     public static let curated: [CopilotCloudModel] = [
-        CopilotCloudModel(id: "claude-sonnet-4.6", name: "Claude Sonnet 4.6"),
-        CopilotCloudModel(id: "claude-opus-4.6", name: "Claude Opus 4.6"),
-        CopilotCloudModel(id: "gpt-5.4", name: "GPT-5.4"),
+        CopilotCloudModel(id: "claude-sonnet-5.5", name: "Claude Sonnet 5.5"),
+        CopilotCloudModel(id: "claude-opus-5.5", name: "Claude Opus 5.5"),
+        CopilotCloudModel(id: "claude-sonnet-5", name: "Claude Sonnet 5"),
+        CopilotCloudModel(id: "gpt-6.1-sol", name: "GPT-6.1-Sol"),
+        CopilotCloudModel(id: "gpt-6-luna", name: "GPT-6-Luna"),
         CopilotCloudModel(id: "gpt-5.3-codex", name: "GPT-5.3-Codex"),
-        CopilotCloudModel(id: "gpt-5.2-codex", name: "GPT-5.2-Codex"),
-        CopilotCloudModel(id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5"),
-        CopilotCloudModel(id: "claude-opus-4.5", name: "Claude Opus 4.5"),
     ]
 
     /// Short label for a model ID, also accepting the `sweagent-capi:<id>` form reported in `sessions[].model`.

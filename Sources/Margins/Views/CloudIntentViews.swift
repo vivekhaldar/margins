@@ -87,22 +87,15 @@ struct CloudComposerOptions: View {
     }
 
     private var modelPicker: some View {
-        HStack(spacing: 6) {
-            Picker("Model", selection: $state.cloudModel) {
-                ForEach(CopilotCloudModel.options(including: state.cloudModel)) { model in
-                    Text(model.name).tag(model.id)
-                }
+        Picker("Model", selection: $state.cloudModel) {
+            ForEach(CopilotCloudModel.options(including: state.cloudModel)) { model in
+                Text(model.name).tag(model.id)
             }
-            .labelsHidden()
-            .controlSize(UITypography.controlSize(for: zoom, compact: true))
-            .uiFont(.caption)
-            .help("Copilot Cloud model for this task")
-            TextField("Custom model ID", text: $state.cloudModel)
-                .textFieldStyle(.roundedBorder)
-                .uiFont(.caption, design: .monospaced)
-                .frame(maxWidth: 110 * zoom)
-                .help("Any model ID your Copilot plan allows; empty uses GitHub's default")
         }
+        .labelsHidden()
+        .controlSize(UITypography.controlSize(for: zoom, compact: true))
+        .uiFont(.caption)
+        .help("Copilot Cloud model for this task (set custom IDs in Settings)")
     }
 
     private var modeToggle: some View {

@@ -434,8 +434,8 @@ func runCopilotCloudModelSelectionTests() {
 
     test("CopilotCloudModel display names and picker options") {
         check(CopilotCloudModel.displayName(for: "") == CopilotCloudModel.defaultLabel, "empty model shows the GitHub default label")
-        check(CopilotCloudModel.displayName(for: "claude-sonnet-4.6") == "Claude Sonnet 4.6", "curated IDs show their names")
-        check(CopilotCloudModel.displayName(for: "sweagent-capi:gpt-5.4") == "GPT-5.4", "sweagent-capi prefix is stripped")
+        check(CopilotCloudModel.displayName(for: "claude-sonnet-5.5") == "Claude Sonnet 5.5", "curated IDs show their names")
+        check(CopilotCloudModel.displayName(for: "sweagent-capi:gpt-5.3-codex") == "GPT-5.3-Codex", "sweagent-capi prefix is stripped")
         check(CopilotCloudModel.displayName(for: " my-model ") == "my-model", "custom IDs show as typed")
         check(CopilotCloudModel.curated.allSatisfy { !$0.id.isEmpty && $0.id == $0.id.lowercased() } &&
               Set(CopilotCloudModel.curated.map(\.id)).count == CopilotCloudModel.curated.count,
@@ -443,7 +443,7 @@ func runCopilotCloudModelSelectionTests() {
 
         let defaults = CopilotCloudModel.options(including: "")
         check(defaults.first?.id == "" && defaults.count == CopilotCloudModel.curated.count + 1, "default options are GitHub default + curated")
-        check(CopilotCloudModel.options(including: "gpt-5.4").count == defaults.count, "curated selection adds no custom entry")
+        check(CopilotCloudModel.options(including: "gpt-5.3-codex").count == defaults.count, "curated selection adds no custom entry")
         let custom = CopilotCloudModel.options(including: "my-model")
         check(custom.count == defaults.count + 1 && custom[1] == CopilotCloudModel(id: "my-model", name: "my-model"),
               "custom selection is listed after the default")
