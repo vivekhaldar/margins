@@ -24,3 +24,4 @@ Roughly in priority order.
 - An Xcode project, notarized builds.
 - Real XCTest / swift-testing suite once built with full Xcode (currently `MarginsSelfTest`).
 - Optional sandboxed build that only supports HTTP providers.
+- **iPad / iPhone companion app** with Copilot Cloud over the GitHub REST API. See [iOS companion plan](09-ios-copilot-cloud.md).
