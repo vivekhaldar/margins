@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     @ObservedObject private var sync = SyncController.shared
+    @ObservedObject private var updater = UpdateController.shared
     @StateObject private var showLibraryPicker = Local(false)
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -134,6 +135,7 @@ struct ContentView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if state.busy { ProgressView().controlSize(.small).interfaceZoom(state.zoom) }
+            UpdateStatusPill(updater: updater).interfaceZoom(state.zoom)
             SyncStatusPill(sync: sync).interfaceZoom(state.zoom)
             ProjectMenu().interfaceZoom(state.zoom)
             AgentMenu().interfaceZoom(state.zoom)
