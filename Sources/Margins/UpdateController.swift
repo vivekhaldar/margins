@@ -15,6 +15,7 @@ final class UpdateController: ObservableObject {
 
     private static let autoChecksKey = "updaterAutomaticChecksEnabled"
     private static let etagKey = "updaterETag"
+    private static let etagContextKey = "updaterETagContext"
     private static let lastCheckedKey = "updaterLastCheckedAt"
     private static let skippedVersionKey = "updaterSkippedVersion"
     private static let rateLimitedUntilKey = "updaterRateLimitedUntil"
@@ -42,6 +43,7 @@ final class UpdateController: ObservableObject {
     let currentVersion: SemanticVersion
 
     var installTask: Task<Void, Never>?
+    var activeInstallID: UUID?
     var graceTimerTask: Task<Void, Never>?
     var periodicTask: Task<Void, Never>?
     private var launchCheckTask: Task<Void, Never>?
@@ -88,6 +90,8 @@ final class UpdateController: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        surfacePendingSwapErrorIfAny()
+        cleanupStaleUpdateCaches()
         agentObserver = NotificationCenter.default.addObserver(
             forName: .marginsInterruptibleAgentsChanged,
             object: nil,
@@ -115,6 +119,7 @@ final class UpdateController: ObservableObject {
     /// Cancels any pending deferred update if the user explicitly quits Margins.
     func handleManualQuit() {
         if case .restarting = phase { return }
+        activeInstallID = nil
         graceTimerTask?.cancel()
         graceTimerTask = nil
         installTask?.cancel()
@@ -129,6 +134,22 @@ final class UpdateController: ObservableObject {
                 guard !Task.isCancelled, let self, self.automaticChecksEnabled else { return }
                 await self.checkForUpdates(userInitiated: false)
             }
+        }
+    }
+
+    private var etagContext: String {
+        "\(currentVersion)-\(SemanticVersion.currentMacOSVersion())"
+    }
+
+    private var savedETag: String? {
+        guard defaults.string(forKey: Self.etagContextKey) == etagContext else { return nil }
+        return defaults.string(forKey: Self.etagKey)
+    }
+
+    private func saveETag(_ etag: String?) {
+        if let etag {
+            defaults.set(etag, forKey: Self.etagKey)
+            defaults.set(etagContext, forKey: Self.etagContextKey)
         }
     }
 
@@ -163,6 +184,13 @@ final class UpdateController: ObservableObject {
         }
     }
 
+    func checkForUpdatesFromMenu() {
+        Task {
+            await checkForUpdates(userInitiated: true)
+            presentMenuCheckResult()
+        }
+    }
+
     func checkForUpdates(userInitiated: Bool) async {
         guard !isBusyInstalling() else { return }
         if !userInitiated {
@@ -174,7 +202,7 @@ final class UpdateController: ObservableObject {
             phase = .checking
             lastManualCheckStatus = "Checking for updates…"
         }
-        let etag = userInitiated ? nil : defaults.string(forKey: Self.etagKey)
+        let etag = userInitiated ? nil : savedETag
         let skipped = userInitiated ? nil : skippedVersion
         do {
             let (result, newETag) = try await client.fetchLatestRelease(
@@ -182,9 +210,11 @@ final class UpdateController: ObservableObject {
                 currentVersion: currentVersion,
                 skippedVersion: skipped
             )
-            if let newETag { defaults.set(newETag, forKey: Self.etagKey) }
-            applyCheckResult(result, userInitiated: userInitiated)
+            guard !isBusyInstalling() else { return }
+            if let newETag { saveETag(newETag) }
+            applyCheckResult(result, previousRelease: previousPhase.release, userInitiated: userInitiated)
         } catch {
+            guard !isBusyInstalling() else { return }
             if userInitiated {
                 let msg = error.localizedDescription
                 lastManualCheckStatus = msg
@@ -195,7 +225,11 @@ final class UpdateController: ObservableObject {
         }
     }
 
-    private func applyCheckResult(_ result: ReleaseCheckResult, userInitiated: Bool) {
+    private func applyCheckResult(
+        _ result: ReleaseCheckResult,
+        previousRelease: UpdateRelease?,
+        userInitiated: Bool
+    ) {
         let now = Date()
         switch result {
         case .updateAvailable(let release):
@@ -222,8 +256,49 @@ final class UpdateController: ObservableObject {
             defaults.set(retryAfter.timeIntervalSince1970, forKey: Self.rateLimitedUntilKey)
             if userInitiated {
                 lastManualCheckStatus = "GitHub API rate limit reached. Try again later."
-                phase = .error(release: nil, message: "GitHub API rate limit reached. Try again later.")
+                phase = .error(release: previousRelease, message: "GitHub API rate limit reached. Try again later.")
             }
+        }
+    }
+
+    private func presentMenuCheckResult() {
+        switch phase {
+        case .idle:
+            let alert = NSAlert()
+            alert.messageText = "You’re up to date"
+            alert.informativeText = "Margins \(currentVersion) is currently the newest version available."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+        case .available(let release, let eligible):
+            let alert = NSAlert()
+            alert.messageText = "Margins \(release.version) is available"
+            let summary = UpdateEligibility.summarizeReleaseNotes(release.notes)
+            alert.informativeText = summary.isEmpty
+                ? "Current version: \(currentVersion)."
+                : "Current version: \(currentVersion)\n\n\(summary)"
+            if eligible.isEligible {
+                alert.addButton(withTitle: "Update & Restart")
+                alert.addButton(withTitle: "Later")
+                if alert.runModal() == .alertFirstButtonReturn { startUpdate(release) }
+            } else {
+                alert.addButton(withTitle: "Open Release Page")
+                alert.addButton(withTitle: "Later")
+                if alert.runModal() == .alertFirstButtonReturn { openReleasePage(release) }
+            }
+        case .error(let release, let message):
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Couldn’t Check for Updates"
+            alert.informativeText = message
+            alert.addButton(withTitle: "OK")
+            if let release {
+                alert.addButton(withTitle: "Open Release Page")
+                if alert.runModal() == .alertSecondButtonReturn { openReleasePage(release) }
+            } else {
+                alert.runModal()
+            }
+        default:
+            break
         }
     }
 
@@ -248,6 +323,7 @@ final class UpdateController: ObservableObject {
     }
 
     func cancelUpdate() {
+        activeInstallID = nil
         installTask?.cancel()
         installTask = nil
         graceTimerTask?.cancel()

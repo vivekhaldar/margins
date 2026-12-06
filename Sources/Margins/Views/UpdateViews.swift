@@ -108,13 +108,13 @@ private struct UpdatePopoverContent: View {
             case .restarting(let release):
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Restarting Margins to finish updating to \(release.version)…")
+                    Text("Restarting Margins to finish updating to \(release.version.description)…")
                         .font(.callout)
                 }
             case .error(let release, let message):
                 errorView(release: release, message: message)
             case .idle, .checking:
-                Text("Margins \(updater.currentVersion) is up to date.")
+                Text("Margins \(updater.currentVersion.description) is up to date.")
                     .font(.callout)
             }
         }
@@ -124,11 +124,11 @@ private struct UpdatePopoverContent: View {
     private func availableView(release: UpdateRelease, eligible: UpdateInstallEligibility) -> some View {
         HStack {
             Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
-            Text("Margins \(release.version) Available")
+            Text("Margins \(release.version.description) Available")
                 .fontWeight(.semibold)
             Spacer()
         }
-        Text("Current version: \(updater.currentVersion) → \(release.version)")
+        Text("Current version: \(updater.currentVersion.description) → \(release.version.description)")
             .font(.caption)
             .foregroundStyle(.secondary)
 
@@ -208,12 +208,12 @@ private struct UpdatePopoverContent: View {
     private func waitingView(release: UpdateRelease, count: Int) -> some View {
         HStack {
             Image(systemName: "clock.badge.checkmark").foregroundStyle(.orange)
-            Text("Update \(release.version) Ready")
+            Text("Update \(release.version.description) Ready")
                 .fontWeight(.semibold)
             Spacer()
         }
         if count > 0 {
-            Text("Update \(release.version) ready — restarting after \(count) agent\(count == 1 ? "" : "s") finish.")
+            Text("Update \(release.version.description) ready — restarting after \(count) agent\(count == 1 ? "" : "s") finish.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         } else {
@@ -289,7 +289,7 @@ struct UpdatesSettingsTab: View {
 
                     if case .available(let release, let eligible) = updater.phase {
                         if eligible.isEligible {
-                            Button("Update & Restart to \(release.version)") {
+                            Button("Update & Restart to \(release.version.description)") {
                                 updater.startUpdate(release)
                             }
                             .buttonStyle(.borderedProminent)

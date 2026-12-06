@@ -18,7 +18,7 @@ struct MarginsApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") {
-                    Task { await UpdateController.shared.checkForUpdates(userInitiated: true) }
+                    UpdateController.shared.checkForUpdatesFromMenu()
                 }
             }
             CommandGroup(replacing: .newItem) {
