@@ -102,7 +102,7 @@ Documents autosave to `~/Documents/Margins/<Title>.margins`, which is JSON and i
 
 Margins drives each vendor's own CLI, so your subscription is used exactly as the vendor intends. Margins never sees or stores those credentials.
 
-Use the **Agent** menu in the toolbar or the matching chip above the composer to pick a local provider and model, Copilot Cloud, or Amp Cloud. The selection also applies to paragraph prompts (⌘↩) and inline threads. Amp follow-ups stay on Amp when another cloud agent is selected, but pause if Amp is disabled. Use ⌥⇧⌘A to switch between your last-used local and cloud agents. In cloud mode, expand the repository summary above the composer to change run options. **Settings → Providers** lets you enable agents, check cloud authentication, and choose cloud run defaults.
+Use the **Agent** menu in the toolbar or the matching chip above the composer to pick a local provider and model, Copilot Cloud, or Amp Cloud. The selection also applies to paragraph prompts (⌘↩) and inline threads. Amp follow-ups stay on Amp when another cloud agent is selected, but pause if Amp is disabled. Use ⌥⇧⌘A to switch between your last-used local and cloud agents. In cloud mode, expand the repository summary above the composer to change run options, including the Copilot Cloud model (empty = GitHub's default). **Settings → Providers** lets you enable agents, check cloud authentication, and choose cloud run defaults such as the default Copilot Cloud model.
 
 Why it works this way: [docs/03-model-providers.md](docs/03-model-providers.md).
 
@@ -138,7 +138,36 @@ Command-line equivalent: `swift run margins-cli edit copilot --tools research --
 
 Bug reports and focused pull requests are welcome through [GitHub Issues](https://github.com/vivekhaldar/margins/issues) and pull requests. Include your macOS version, provider, and steps to reproduce a bug; remove private document text and credentials from logs.
 
-For code changes, build the app and run `swift run MarginsSelfTest`. Editor changes can also be checked with `swift scripts/test-editor-find.swift` and `swift scripts/test-editor-paragraph.swift`, `swift scripts/test-editor-format.swift`, and `swift scripts/test-editor-zen.swift` (Zen Mode). Run `swift scripts/test-editor-diff.swift` for granular tracked changes, review, persistence, and native editing checks; it also saves a preview in `build/verification/diff-preview.png`.
+### Presubmit checks and quality gates
+
+Before opening a PR, run the presubmit script:
+
+```sh
+scripts/check.sh --diff   # changed files + build + tests
+scripts/check.sh --all    # full repo check (also run in CI)
+```
+
+`scripts/check.sh` runs:
+- **`scripts/slop-check.py`** — zero-dependency structural and hygiene checks on `Sources/**/*.swift` and `Sources/Margins/Resources/Editor/*.js` (500 LOC file cap, 80 LOC function cap, no empty `catch` blocks, no stray `print`/`debugPrint`/`console.log`/`debugger`).
+- **Build & tests** — on macOS 14+, `swift build`, `swift run MarginsSelfTest`, and `swift scripts/test-editor-semantic-zoom.swift`; with Node, `scripts/test-annotation-alignment.js`, `scripts/test-formatting.js`, `scripts/test-zen.js`, and `scripts/test-semantic-zoom.js`.
+- **Linters** — `swiftlint` (`.swiftlint.yml`) and `eslint` (`eslint.config.mjs`), optional locally and required in CI.
+
+Additional WKWebView editor suites can be run individually: `swift scripts/test-editor-annotations.swift`, `test-editor-concurrency.swift`, `test-editor-diff.swift` (also saves a preview in `build/verification/diff-preview.png`), `test-editor-find.swift`, `test-editor-format.swift`, `test-editor-paragraph.swift`, `test-editor-typing.swift`, and `test-editor-zen.swift`.
+
+For the full-repo `desloppify` quality gate across Swift and JavaScript (requires `desloppify` or `uvx`):
+
+```sh
+scripts/check-slop.sh          # full objective profile
+scripts/check-slop.sh --fast   # faster ci profile
+```
+
+**Opt-in local git hooks:** enable `.githooks/pre-commit` (`scripts/check.sh --staged`, < 2s) and `.githooks/pre-push` (`scripts/check-slop.sh`) with:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+**CI (`.github/workflows/ci.yml`):** every push and PR to `main` runs `CI=true scripts/check.sh --all` on `macos-15`. PRs also run a diff-scoped `desloppify` ratchet that fails only on *new* T3/T4 issues introduced in changed production Swift or editor JS files. See [AGENTS.md](AGENTS.md) for layout conventions and remediation details.
 
 ### Linux orbs
 

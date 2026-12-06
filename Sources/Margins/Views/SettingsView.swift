@@ -132,11 +132,9 @@ private struct CloudBackendDetail: View {
                 LabeledContent(binary, value: BinaryLocator.locate(binary)?.path ?? "Not found").textSelection(.enabled)
                 CloudAuthCheck(backend: backend, issue: state.cloudAuthIssue(for: backend), authOnly: true)
             }
-            Section("Run defaults") {
-                switch backend {
-                case .copilot: Toggle("Open PR by default", isOn: $state.cloudDefaultCreatePR)
-                case .amp: Toggle("Detached by default", isOn: $state.ampDefaultDetached)
-                }
+            switch backend {
+            case .copilot: CloudPRSettingsSection()
+            case .amp: Section("Run defaults") { Toggle("Detached by default", isOn: $state.ampDefaultDetached) }
             }
         }
         .formStyle(.grouped)

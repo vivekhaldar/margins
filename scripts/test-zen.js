@@ -2,14 +2,10 @@
 // Unit checks for Zen Mode's pure helpers (word counting). DOM behavior is covered by
 // scripts/test-editor-zen.swift on macOS.
 'use strict';
-const fs = require('node:fs');
-const vm = require('node:vm');
-const path = require('node:path');
 const assert = require('node:assert/strict');
+const loadEditorScript = require('./load-editor-script');
 
-const context = vm.createContext({});
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../Sources/Margins/Resources/Editor/zen.js'), 'utf8'), context);
-const {countWords, formatWords} = context.MarginsZen;
+const {countWords, formatWords} = loadEditorScript('zen.js').MarginsZen;
 
 assert.equal(countWords(''), 0);
 assert.equal(countWords('   \n\t '), 0);

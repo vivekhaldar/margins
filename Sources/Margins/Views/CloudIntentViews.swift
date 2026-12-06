@@ -44,7 +44,9 @@ struct CloudComposerOptions: View {
         guard !repo.isEmpty else { return "Set cloud repository" }
         if isAmp { return "\(repo) · \(state.ampDetached ? "Detached" : "Streaming")" }
         let branch = state.cloudBaseRef.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(repo) · \(branch.isEmpty ? "Set base branch" : branch)"
+        let base = "\(repo) · \(branch.isEmpty ? "Set base branch" : branch)"
+        let model = state.cloudModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.isEmpty ? base : "\(base) · \(CopilotCloudModel.displayName(for: model))"
     }
 
     private var runOptions: some View {
@@ -63,7 +65,8 @@ struct CloudComposerOptions: View {
                 }
             }
 
-            modeToggle
+            if !isAmp { modelPicker }
+            if isAmp { detachedToggle }
 
             if state.cloudDirtyFilesCount > 0 {
                 let count = state.cloudDirtyFilesCount
@@ -82,22 +85,30 @@ struct CloudComposerOptions: View {
         }
     }
 
-    private var modeToggle: some View {
+    private var modelPicker: some View {
+        Picker("Model", selection: $state.cloudModel) {
+            ForEach(CopilotCloudModel.options(including: state.cloudModel)) { model in
+                Text(model.name).tag(model.id)
+            }
+        }
+        .labelsHidden()
+        .controlSize(UITypography.controlSize(for: zoom, compact: true))
+        .uiFont(.caption)
+        .help("Copilot Cloud model for this task (set custom IDs in Settings)")
+    }
+
+    /// Amp only: Copilot Cloud decides `create_pull_request` per task (Settings › Pull requests).
+    private var detachedToggle: some View {
         HStack(spacing: 8) {
-            Toggle(isAmp ? "Detached (fire & forget)" : "Open PR", isOn: isAmp ? $state.ampDetached : $state.cloudCreatePR)
+            Toggle("Detached (fire & forget)", isOn: $state.ampDetached)
                 .toggleStyle(.switch)
                 .controlSize(UITypography.controlSize(for: zoom, compact: true))
                 .uiFont(.caption)
             Spacer()
-            Text(modeCaption)
+            Text(state.ampDetached ? "Submit only; follow on ampcode.com" : "Streams the answer back")
                 .uiFont(.caption2)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private var modeCaption: String {
-        if isAmp { return state.ampDetached ? "Submit only; follow on ampcode.com" : "Streams the answer back" }
-        return state.cloudCreatePR ? "Creates a pull request" : "Read-only instructions"
     }
 }
 
@@ -179,11 +190,13 @@ struct CloudTaskCardSection: View {
                 ProgressView().controlSize(UITypography.controlSize(for: zoom, compact: true))
             }
             cloudPill
-            Text(isAmp || task.baseRef.isEmpty ? task.repo : "\(task.repo) · \(task.baseRef)")
+            if !isAmp { modeBadge }
+            Text(taskDetail)
                 .uiFont(.caption2, design: .monospaced)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(taskDetail)
             Spacer()
             if taskState.shouldPoll {
                 Text(intent.createdAt, style: .relative)
@@ -191,6 +204,15 @@ struct CloudTaskCardSection: View {
                     .foregroundStyle(.tertiary)
             }
         }
+    }
+
+    /// `repo · base · model` for Copilot Cloud; the model is the one GitHub reports once known.
+    private var taskDetail: String {
+        guard !isAmp else { return task.repo }
+        var parts = [task.repo]
+        if !task.baseRef.isEmpty { parts.append(task.baseRef) }
+        if let model = task.model, !model.isEmpty { parts.append(CopilotCloudModel.displayName(for: model)) }
+        return parts.joined(separator: " · ")
     }
 
     private var cloudPill: some View {
@@ -204,6 +226,21 @@ struct CloudTaskCardSection: View {
         .padding(.vertical, 2)
         .background(Capsule().fill(color.opacity(0.15)))
         .foregroundStyle(color)
+    }
+
+    /// Copilot only: the `create_pull_request` mode chosen at submission.
+    private var modeBadge: some View {
+        let pr = task.createPullRequest
+        let mode = pr ? "May commit changes and open a pull request" : "Answers without changing the repository"
+        let help = task.pullRequestReason.map { "\(mode)\n\n\($0)" } ?? mode
+        return Label(pr ? "PR" : "Read-only", systemImage: pr ? "arrow.triangle.pull" : "eye")
+            .uiFont(.caption2)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.4)))
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .help(help)
     }
 
     private var pillColor: Color {

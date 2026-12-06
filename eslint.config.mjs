@@ -2,6 +2,9 @@
 // Scripts are loaded via <script> tags in Sources/Margins/Resources/Editor/editor.html.
 export default [
   {
+    ignores: ["build/**", ".build/**"],
+  },
+  {
     files: ["Sources/Margins/Resources/Editor/*.js"],
     languageOptions: {
       ecmaVersion: 2022,
@@ -47,6 +50,7 @@ export default [
         MarginsTrackedDiff: "writable",
         MarginsTheme: "writable",
         MarginsZen: "writable",
+        MarginsEditorParts: "writable",
         margins: "writable",
       },
     },

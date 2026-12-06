@@ -1,4 +1,5 @@
 // Real WebKit integration checks; no model requests or user documents.
+(async () => {
 const api = window.margins, doc = document.querySelector('#doc'), A = window.MarginsAnnotations;
 const passed = [];
 const assert = (value, message) => { if (!value) throw new Error(message + ': ' + api.html() + ' | text=' + A.getState().text); passed.push(message); };
@@ -196,3 +197,4 @@ doc.blur(); getSelection().removeAllRanges();
 await new Promise(resolve => setTimeout(resolve, 1600));
 document.querySelector('#scroll').scrollTop = 0;
 return {passed: passed.length, checks: passed};
+})();

@@ -62,7 +62,7 @@ public final class OpenAICompatibleProvider: ModelProvider {
                 throw ProviderError.protocolError("Output schema must be a JSON object.")
             }
             body["response_format"] = ["type": "json_schema",
-                                      "json_schema": ["name": "edit_plan", "strict": true, "schema": schema]]
+                                      "json_schema": ["name": request.outputSchemaName, "strict": true, "schema": schema]]
         }
         return body
     }
