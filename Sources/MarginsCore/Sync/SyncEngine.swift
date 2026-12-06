@@ -269,7 +269,9 @@ public actor SyncEngine {
 
     public func clearConflict(for docID: UUID) {
         guard var entry = index.entry(for: docID), entry.state == .conflict else { return }
-        entry.state = .synced
+        let localURL = entry.localURL(in: documentsFolder)
+        let localHash = (try? Data(contentsOf: localURL)).map(Self.sha256Hex)
+        entry.state = (localHash != nil && localHash != entry.lastSyncedContentHash) ? .pendingUpload : .synced
         entry.conflictFilename = nil
         index.setEntry(entry)
         persistIndex()

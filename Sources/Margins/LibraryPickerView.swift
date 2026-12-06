@@ -298,7 +298,7 @@ struct ExternalChangeBanner: View {
     }
 }
 
-/// Banner shown at the top of a document window when V1 conflict resolution saved a divergent local copy.
+/// Banner shown at the top of a document window when conflict resolution saved a remote conflict copy.
 struct ConflictBanner: View {
     let conflictFilename: String
     let onOpenConflict: () -> Void
@@ -308,7 +308,7 @@ struct ConflictBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("Sync conflict: your local edits were saved to “\(conflictFilename)” so nothing was lost.")
+            Text("Sync conflict: your local document was kept and the remote version was saved to “\(conflictFilename)”.")
                 .font(.callout)
                 .lineLimit(2)
             Spacer()

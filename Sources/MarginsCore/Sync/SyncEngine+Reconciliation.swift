@@ -122,11 +122,10 @@ extension SyncEngine {
         }
 
         let hasUnsyncedLocalEdits = localData != nil && localHash != entry.lastSyncedContentHash
-        if hasUnsyncedLocalEdits, let localData {
+        if hasUnsyncedLocalEdits {
             try applyConflict(
                 entry: entry,
                 localURL: localURL,
-                localData: localData,
                 conflictTitle: entry.title,
                 remoteID: remote.id,
                 remoteRev: remote.headRevisionId,
@@ -180,7 +179,6 @@ extension SyncEngine {
 
     private func applyConflict(entry: SyncEntry,
                                localURL: URL,
-                               localData: Data,
                                conflictTitle: String,
                                remoteID: String?,
                                remoteRev: String?,
@@ -188,21 +186,20 @@ extension SyncEngine {
                                remoteData: Data,
                                remoteDoc: MarginsDocument,
                                remoteHash: String) throws {
-        let conflictURL = try writeConflictCopy(localData: localData, title: conflictTitle)
-        try remoteData.write(to: localURL, options: .atomic)
-        Self.regenerateMarkdown(for: remoteDoc, at: localURL)
+        // Keep the local document in place and save the remote version as the conflict copy
+        // so active local work is never overwritten in place.
+        let conflictURL = try writeConflictCopy(data: remoteData, title: conflictTitle)
+        Self.regenerateMarkdown(for: remoteDoc, at: conflictURL)
 
         var updated = entry
         if let remoteID { updated.driveFileId = remoteID }
         updated.lastSyncedRevision = remoteRev
         updated.lastSyncedContentHash = remoteHash
-        updated.title = remoteDoc.title
         updated.modifiedAt = remoteModified ?? now()
         updated.state = .conflict
         updated.conflictFilename = conflictURL.lastPathComponent
         index.setEntry(updated)
         onEvent?(.conflictCreated(docID: entry.docID, localURL: localURL, conflictURL: conflictURL))
-        onEvent?(.documentPulled(docID: entry.docID, url: localURL))
     }
 
     // MARK: - Push
@@ -265,7 +262,6 @@ extension SyncEngine {
         try applyConflict(
             entry: entry,
             localURL: localURL,
-            localData: localData,
             conflictTitle: localDoc.title,
             remoteID: nil,
             remoteRev: remoteRev,
