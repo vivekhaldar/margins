@@ -84,7 +84,7 @@ swift run MarginsSelfTest                            # core-logic checks
 swift run margins-cli models copilot                 # list models via a provider
 swift run margins-cli edit copilot "Draft a haiku about tracked changes"
 swift run margins-cli edit copilot --blocks blocks.json --quote "some text" "Is this accurate?"   # inline discussion
-swift scripts/make-icon.swift                        # resize assets/AppIcon-source.png → AppIcon.png + AppIcon.icns
+swift scripts/make-icon.swift                        # generate assets/AppIcon.png, AppIcon.icns, and site/icon.png
 ```
 
 > `swift test` and SwiftUI's `@State` macro both need plugins that ship only with Xcode. The project avoids them: the tests are a self-test executable, and view-local state uses a tiny `Local<T>` ObservableObject.
