@@ -20,6 +20,7 @@ func test(_ name: String, _ body: () throws -> Void) {
 }
 
 runSemanticZoomTests()
+runSyncTypingRegressionTests()
 runGenerationSchemaTests()
 
 test("agent target persistence and fallback") {
@@ -1443,8 +1444,8 @@ Task {
         let conflictURL = dir.appendingPathComponent(entry!.conflictFilename!)
         let conflictDoc = try MarginsDocument.decode(Data(contentsOf: conflictURL))
         let canonicalDoc = try MarginsDocument.decode(Data(contentsOf: url))
-        check(conflictDoc.html.contains("Mac A edit"), "conflict copy preserves local edit")
-        check(canonicalDoc.html.contains("Mac B edit"), "canonical file updated to remote version")
+        check(canonicalDoc.html.contains("Mac A edit"), "local-first conflict keeps local edit in canonical file")
+        check(conflictDoc.html.contains("Mac B edit"), "conflict copy preserves remote edit")
     } catch {
         check(false, "conflict resolution test threw \(error)")
     }
