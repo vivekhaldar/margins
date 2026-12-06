@@ -6,11 +6,13 @@ public struct WindowSession: Codable, Equatable {
         public var url: URL
         public var frame: String
         public var miniaturized: Bool
+        public var composerDraft: String?
 
-        public init(url: URL, frame: String, miniaturized: Bool = false) {
+        public init(url: URL, frame: String, miniaturized: Bool = false, composerDraft: String? = nil) {
             self.url = url.standardizedFileURL
             self.frame = frame
             self.miniaturized = miniaturized
+            self.composerDraft = composerDraft
         }
     }
 
