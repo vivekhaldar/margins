@@ -16,6 +16,11 @@ struct MarginsApp: App {
         }
         .defaultSize(width: 1280, height: 820)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    UpdateController.shared.checkForUpdatesFromMenu()
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Document") { openWindow(id: "document") }.keyboardShortcut("n")
                 Button("New Window") { openWindow(id: "document") }
@@ -178,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         AgentNotifications.shared.installDelegate()
+        UpdateController.shared.start()
         installZoomKeys()
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
@@ -198,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func systemDidWake(_ notification: Notification) {
         MainActor.assumeIsolated {
             DocumentWindows.shared.reconcileCloudTasksAfterWake()
+            UpdateController.shared.handleSystemWake()
         }
     }
 
@@ -222,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !awaitingTermination {
             awaitingTermination = true
             Task { @MainActor in
+                UpdateController.shared.handleManualQuit()
                 await DocumentWindows.shared.prepareToQuit()
                 sender.reply(toApplicationShouldTerminate: true)
             }

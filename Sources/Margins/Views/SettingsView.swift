@@ -19,6 +19,9 @@ struct SettingsView: View {
             SyncSettingsTab()
                 .environmentObject(SyncController.shared)
                 .tabItem { Label("Sync", systemImage: "icloud") }
+            UpdatesSettingsTab()
+                .environmentObject(UpdateController.shared)
+                .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
         }
         .frame(width: 720, height: 480)
         .onAppear { providerState.value = DocumentWindows.shared.frontmostDocumentState }
