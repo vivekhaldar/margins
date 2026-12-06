@@ -216,7 +216,7 @@ extension AppState {
         }
     }
 
-    private func readDocument(at url: URL) throws -> (document: MarginsDocument, needsIDSave: Bool) {
+    func readDocument(at url: URL) throws -> (document: MarginsDocument, needsIDSave: Bool) {
         if SyncController.shared.isInSyncedLibrary(url) {
             let file = try SyncDocument.load(at: url, index: SyncController.shared.index)
             return (file.document, false)
@@ -362,33 +362,6 @@ extension AppState {
 
     func revealInFinder() { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
 
-    func startWatchingCurrentFile() {
-        let watcher = fileWatcher ?? FileChangeWatcher { [weak self] url in
-            Task { @MainActor [weak self] in
-                self?.reloadFromExternalChange(url)
-            }
-        }
-        fileWatcher = watcher
-        watcher.watch(fileURL)
-    }
-
-    func reloadFromExternalChange(_ url: URL) {
-        guard url.standardizedFileURL == fileURL.standardizedFileURL else { return }
-        guard !busy, previewing == nil else { return }
-        guard var incoming = try? readDocument(at: url).document else { return }
-        incoming.pruneAssets()
-        guard incoming != doc else { return }
-        cancelDocumentRuns()
-        doc = incoming
-        projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
-        projectFolderRevision += 1
-        resumeCloudPolling()
-        pending = PendingInfo()
-        let session = documentSessionID
-        Task { await loadEditorDocument(session: session) }
-        if !incoming.versions.isEmpty { writeMarkdown() }
-    }
-
     private func isUntitled(_ url: URL) -> Bool {
         url.deletingLastPathComponent().standardizedFileURL == Self.documentsFolder.standardizedFileURL
             && url.lastPathComponent.hasPrefix("Untitled")
@@ -440,7 +413,7 @@ extension AppState {
         fileURL.deletingPathExtension().appendingPathExtension("assets")
     }
 
-    private func writeMarkdown() {
+    func writeMarkdown() {
         let folder = assetsFolderURL
         let folderName = folder.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? folder.lastPathComponent
         let used = MarginsDocument.assetIDs(in: doc.html).filter { doc.assets[$0] != nil }
