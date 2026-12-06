@@ -65,23 +65,27 @@ func runSyncTypingRegressionTests() {
         check(!guardState.hasUnsavedLocalEdits(now: base), "clean guard reports no unsaved edits")
         check(guardState.shouldReloadImmediately(for: url, busy: false, previewing: false, now: base), "clean guard allows immediate reload")
 
-        // Active unflushed typing blocks reload and records pending URL.
+        // Active unflushed typing blocks reload and captures pending URL + document snapshot.
+        var externalDoc = MarginsDocument()
+        externalDoc.snapshot(html: "<h1>External</h1><p>From disk</p>", slug: "ext", author: .you)
         guardState.noteEditorDirty(true, now: base)
         check(guardState.hasUnsavedLocalEdits(now: base), "unflushed editor edits mark guard dirty")
-        check(!guardState.shouldReloadImmediately(for: url, busy: false, previewing: false, now: base), "unflushed edits defer external reload")
+        check(!guardState.shouldReloadImmediately(for: url, document: externalDoc, busy: false, previewing: false, now: base), "unflushed edits defer external reload")
         check(guardState.pendingExternalURL == url.standardizedFileURL, "deferred reload records pendingExternalURL")
+        check(guardState.pendingExternalDocument == externalDoc, "deferred reload captures pendingExternalDocument")
 
-        // Even right after flush, recent-input window and pending save keep guard dirty.
-        guardState.noteEditorDirty(false, now: base.addingTimeInterval(0.5))
+        // Even after a long typing burst, flushing refreshes lastEditorInputAt for the recent-input window.
+        guardState.noteEditorDirty(false, now: base.addingTimeInterval(10.0))
         guardState.hasPendingSave = true
-        check(guardState.hasUnsavedLocalEdits(now: base.addingTimeInterval(0.5)), "pending save keeps guard dirty")
-        check(!guardState.shouldReloadImmediately(for: url, busy: false, previewing: false, now: base.addingTimeInterval(1.0)), "recent input defers reload")
+        check(guardState.hasUnsavedLocalEdits(now: base.addingTimeInterval(10.5)), "pending save keeps guard dirty")
+        guardState.hasPendingSave = false
+        check(guardState.hasUnsavedLocalEdits(now: base.addingTimeInterval(11.0)), "flush refreshes recent-input window after long burst")
+        check(!guardState.shouldReloadImmediately(for: url, document: externalDoc, busy: false, previewing: false, now: base.addingTimeInterval(11.0)), "recent input defers reload")
 
         // Once save completes and recent-input window passes, reload is allowed again.
-        guardState.hasPendingSave = false
-        check(!guardState.hasUnsavedLocalEdits(now: base.addingTimeInterval(3.0)), "guard clears after save and idle window")
-        check(guardState.shouldReloadImmediately(for: url, busy: false, previewing: false, now: base.addingTimeInterval(3.0)), "idle guard allows reload")
-        check(guardState.pendingExternalURL == nil, "immediate reload clears pendingExternalURL")
+        check(!guardState.hasUnsavedLocalEdits(now: base.addingTimeInterval(13.0)), "guard clears after save and idle window")
+        check(guardState.shouldReloadImmediately(for: url, document: externalDoc, busy: false, previewing: false, now: base.addingTimeInterval(13.0)), "idle guard allows reload")
+        check(guardState.pendingExternalURL == nil && guardState.pendingExternalDocument == nil, "immediate reload clears pending external state")
     }
 
     let sem = DispatchSemaphore(value: 0)
@@ -177,7 +181,26 @@ func runSyncTypingRegressionTests() {
             if let conflictFilename {
                 let conflictDoc = try MarginsDocument.decode(Data(contentsOf: dir.appendingPathComponent(conflictFilename)))
                 check(conflictDoc.html.contains("Remote revision"), "pull conflict writes remote revision to conflict copy")
+                check(conflictDoc.id != doc.id, "conflict copy gets a fresh doc ID so it never aliases the original entry")
             }
+
+            // Editing and pushing while in .conflict must preserve .conflict and not overwrite remote.
+            var moreLocal = localDoc
+            moreLocal.snapshot(html: "<h1>Essay</h1><p>More local typing during conflict</p>", slug: "local2", author: .you)
+            try moreLocal.encoded().write(to: url, options: .atomic)
+            _ = await engine.pushDocument(at: url)
+            let entryAfterPush = await engine.currentIndex().entry(for: doc.id)
+            check(entryAfterPush?.state == .conflict, "pushDocument preserves .conflict state")
+            let remoteAfterPush = try MarginsDocument.decode(try await backend.download(fileID: driveID))
+            check(remoteAfterPush.html.contains("Remote revision"), "pushDocument in .conflict does not overwrite remote")
+
+            // scanLocalLibrary and clearConflict keep the original entry bound to Essay.margins.
+            _ = await engine.scanLocalLibrary()
+            let scannedFilename = await engine.currentIndex().entry(for: doc.id)?.filename
+            check(scannedFilename == "Essay.margins", "scanLocalLibrary keeps original filename")
+            await engine.clearConflict(for: doc.id)
+            let stateAfterClear = await engine.currentIndex().entry(for: doc.id)?.state
+            check(stateAfterClear == .pendingUpload, "clearConflict marks modified local file pendingUpload")
         } catch {
             check(false, "pull conflict regression test threw \(error)")
         }
@@ -271,6 +294,92 @@ func runSyncTypingRegressionTests() {
             check(!watcherFired.get(), "willWriteLocalFile prevents FileChangeWatcher from firing a duplicate reload")
         } catch {
             check(false, "self-write watcher regression test threw \(error)")
+        }
+
+        // 5. Local save landing during prepareLocalOverwrite triggers conflict instead of overwriting local save
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("margins-sync-toctou-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let backend = InMemorySyncBackend()
+            var doc = MarginsDocument()
+            doc.snapshot(html: "<h1>Race</h1><p>Base</p>", slug: "base", author: .you)
+            let url = dir.appendingPathComponent("Race.margins")
+            try doc.encoded().write(to: url, options: .atomic)
+
+            let engine = SyncEngine(
+                backend: backend,
+                documentsFolder: dir,
+                indexURL: dir.appendingPathComponent("sync-index.json"),
+                hostName: "Studio.local"
+            )
+            _ = await engine.syncAll()
+            let driveID = await engine.currentIndex().entry(for: doc.id)!.driveFileId!
+
+            var remoteDoc = doc
+            remoteDoc.snapshot(html: "<h1>Race</h1><p>Remote update</p>", slug: "remote", author: .you)
+            _ = try await backend.updateRemote(fileID: driveID, doc: remoteDoc)
+
+            var lateLocal = doc
+            lateLocal.snapshot(html: "<h1>Race</h1><p>Saved mid-hop</p>", slug: "late", author: .you)
+            let lateLocalData = try lateLocal.encoded()
+            await engine.setPrepareLocalOverwrite { _, _, _ in
+                try? lateLocalData.write(to: url, options: .atomic)
+                return true
+            }
+
+            _ = await engine.syncAll()
+            let diskAfter = try MarginsDocument.decode(Data(contentsOf: url))
+            check(diskAfter.html.contains("Saved mid-hop"), "re-hash before write preserves local save that landed during async hop")
+            let stateAfterRace = await engine.currentIndex().entry(for: doc.id)?.state
+            check(stateAfterRace == .conflict, "mid-hop local save routes to local-first conflict")
+        } catch {
+            check(false, "TOCTOU pull regression test threw \(error)")
+        }
+
+        // 6. Push-side conflict keeps local file intact and writes remote copy with fresh doc ID
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("margins-sync-push-conflict-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let backend = InMemorySyncBackend()
+            var doc = MarginsDocument()
+            doc.snapshot(html: "<h1>PushConflict</h1><p>Base</p>", slug: "base", author: .you)
+            let url = dir.appendingPathComponent("PushConflict.margins")
+            try doc.encoded().write(to: url, options: .atomic)
+
+            let engine = SyncEngine(
+                backend: backend,
+                documentsFolder: dir,
+                indexURL: dir.appendingPathComponent("sync-index.json"),
+                hostName: "Studio.local"
+            )
+            _ = await engine.syncAll()
+            let driveID = await engine.currentIndex().entry(for: doc.id)!.driveFileId!
+
+            var remoteDoc = doc
+            remoteDoc.snapshot(html: "<h1>PushConflict</h1><p>Remote newer</p>", slug: "remote", author: .you)
+            _ = try await backend.updateRemote(fileID: driveID, doc: remoteDoc)
+
+            var localDoc = doc
+            localDoc.snapshot(html: "<h1>PushConflict</h1><p>Local newer</p>", slug: "local", author: .you)
+            try localDoc.encoded().write(to: url, options: .atomic)
+
+            _ = await engine.pushDocument(at: url)
+            let entry = await engine.currentIndex().entry(for: doc.id)
+            check(entry?.state == .conflict, "push-side divergence sets .conflict")
+            let diskAfter = try MarginsDocument.decode(Data(contentsOf: url))
+            check(diskAfter.html.contains("Local newer"), "push-side conflict preserves local file on disk")
+            if let conflictName = entry?.conflictFilename {
+                let conflictDoc = try MarginsDocument.decode(Data(contentsOf: dir.appendingPathComponent(conflictName)))
+                check(conflictDoc.html.contains("Remote newer") && conflictDoc.id != doc.id, "push-side conflict copy has remote text and fresh doc ID")
+            } else {
+                check(false, "push-side conflict records conflictFilename")
+            }
+        } catch {
+            check(false, "push-side conflict regression test threw \(error)")
         }
 
         sem.signal()

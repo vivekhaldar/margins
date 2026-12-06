@@ -19,19 +19,25 @@ extension AppState {
         guard var incoming = try? readDocument(at: standardized).document else { return }
         incoming.pruneAssets()
         guard incoming != doc else { return }
-        guard reloadGuard.shouldReloadImmediately(for: standardized, busy: busy, previewing: previewing != nil) else {
+        guard reloadGuard.shouldReloadImmediately(for: standardized, document: incoming, busy: busy, previewing: previewing != nil) else {
             return
         }
-        applyExternalDocument(incoming)
+        applyExternalDocument(incoming, persistToDisk: false)
     }
 
     func applyPendingExternalChange() {
+        guard !busy else { return }
         guard let url = reloadGuard.pendingExternalURL else { return }
+        let captured = reloadGuard.pendingExternalDocument
         reloadGuard.clearPendingExternalChange()
         guard url.standardizedFileURL == fileURL.standardizedFileURL else { return }
-        guard var incoming = try? readDocument(at: url).document else { return }
-        incoming.pruneAssets()
-        applyExternalDocument(incoming)
+        if var incoming = captured {
+            incoming.pruneAssets()
+            applyExternalDocument(incoming, persistToDisk: true)
+        } else if var incoming = try? readDocument(at: url).document {
+            incoming.pruneAssets()
+            applyExternalDocument(incoming, persistToDisk: false)
+        }
     }
 
     func keepLocalOverExternalChange() {
@@ -39,8 +45,11 @@ extension AppState {
         Task { await flushAndSave(includeEmpty: true) }
     }
 
-    private func applyExternalDocument(_ incoming: MarginsDocument) {
+    private func applyExternalDocument(_ incoming: MarginsDocument, persistToDisk: Bool) {
         cancelDocumentRuns()
+        previewing = nil
+        saveTask?.cancel()
+        saveTask = nil
         reloadGuard.resetForDocumentSwitch()
         doc = incoming
         projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
@@ -49,6 +58,10 @@ extension AppState {
         pending = PendingInfo()
         let session = documentSessionID
         Task { await loadEditorDocument(session: session) }
-        if !incoming.versions.isEmpty { writeMarkdown() }
+        if persistToDisk {
+            saveNow(includeEmpty: true)
+        } else if !incoming.versions.isEmpty {
+            writeMarkdown()
+        }
     }
 }

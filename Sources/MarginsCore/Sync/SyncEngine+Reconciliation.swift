@@ -94,6 +94,17 @@ extension SyncEngine {
             return true
         }
 
+        // Skip downloading when a clean local file is currently open with unsaved edits.
+        if let entry = existingEntry, let canOverwrite = canOverwriteLocalFile {
+            let localURL = entry.localURL(in: documentsFolder)
+            let localData = try? Data(contentsOf: localURL)
+            let localHash = localData.map(Self.sha256Hex)
+            let hasUnsyncedLocalEdits = localData != nil && localHash != entry.lastSyncedContentHash
+            if !hasUnsyncedLocalEdits, !(await canOverwrite(entry.docID, localURL)) {
+                return false
+            }
+        }
+
         let file = try SyncDocument(await backend.download(fileID: remote.id)) { remote.docID ?? existingEntry?.docID }
         let remoteData = file.data
         let remoteDoc = file.document
@@ -146,9 +157,46 @@ extension SyncEngine {
             return true
         }
 
-        // Defer overwriting a file whose open editor window has unflushed/unsaved edits.
-        if let canOverwrite = canOverwriteLocalFile, !(await canOverwrite(entry.docID, localURL)) {
-            return false
+        // Defer overwriting a file whose open editor window has unflushed/unsaved edits,
+        // marking the self-write in the same hop when `prepareLocalOverwrite` is installed.
+        let plannedTargetURL = entry.filename == remote.name ? localURL : uniqueLocalURL(preferredName: remote.name)
+        if let prepare = prepareLocalOverwrite {
+            guard await prepare(entry.docID, plannedTargetURL, remoteData) else { return false }
+        } else {
+            if let canOverwrite = canOverwriteLocalFile, !(await canOverwrite(entry.docID, localURL)) {
+                return false
+            }
+            await willWriteLocalFile?(plannedTargetURL, remoteData)
+        }
+
+        // Re-hash disk after async hops in case a local save landed while suspended.
+        let latestLocalData = try? Data(contentsOf: localURL)
+        let latestLocalHash = latestLocalData.map(Self.sha256Hex)
+        if latestLocalHash != localHash {
+            if latestLocalHash == remoteHash {
+                entry.driveFileId = remote.id
+                entry.lastSyncedRevision = remote.headRevisionId
+                entry.lastSyncedContentHash = remoteHash
+                entry.title = remoteDoc.title
+                entry.modifiedAt = remote.modifiedTime ?? entry.modifiedAt
+                entry.state = .synced
+                index.setEntry(entry)
+                return true
+            }
+            if latestLocalData != nil {
+                try applyConflict(
+                    entry: entry,
+                    localURL: localURL,
+                    conflictTitle: entry.title,
+                    remoteID: remote.id,
+                    remoteRev: remote.headRevisionId,
+                    remoteModified: remote.modifiedTime,
+                    remoteData: remoteData,
+                    remoteDoc: remoteDoc,
+                    remoteHash: remoteHash
+                )
+                return true
+            }
         }
 
         // Clean remote update.
@@ -156,7 +204,6 @@ extension SyncEngine {
             renameLocalFile(entry: &entry, to: remote.name)
         }
         let targetURL = entry.localURL(in: documentsFolder)
-        await willWriteLocalFile?(targetURL, remoteData)
         try remoteData.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: remoteDoc, at: targetURL)
         entry.driveFileId = remote.id
@@ -203,10 +250,13 @@ extension SyncEngine {
                                remoteData: Data,
                                remoteDoc: MarginsDocument,
                                remoteHash: String) throws {
-        // Keep the local document in place and save the remote version as the conflict copy
-        // so active local work is never overwritten in place.
-        let conflictURL = try writeConflictCopy(data: remoteData, title: conflictTitle)
-        Self.regenerateMarkdown(for: remoteDoc, at: conflictURL)
+        // Keep the local document in place and save the remote version as a distinct conflict copy
+        // with a fresh doc ID so scanLibrary and future pushes never alias it to the original entry.
+        var conflictDoc = remoteDoc
+        conflictDoc.id = UUID()
+        let conflictData = try conflictDoc.encoded()
+        let conflictURL = try writeConflictCopy(data: conflictData, title: conflictTitle)
+        Self.regenerateMarkdown(for: conflictDoc, at: conflictURL)
 
         var updated = entry
         if let remoteID { updated.driveFileId = remoteID }
@@ -222,6 +272,7 @@ extension SyncEngine {
     // MARK: - Push
 
     func pushEntry(_ entry: SyncEntry, folderID: String) async throws {
+        guard entry.state != .conflict else { return }
         let localURL = entry.localURL(in: documentsFolder)
         let file: SyncDocument
         do { file = try SyncDocument.load(at: localURL, index: index) }
@@ -266,10 +317,17 @@ extension SyncEngine {
         var attempts = 0
         while !pendingFollowUpPushURLs.isEmpty, attempts < 8 {
             attempts += 1
-            let urls = Array(pendingFollowUpPushURLs)
+            var remaining = Array(pendingFollowUpPushURLs)
             pendingFollowUpPushURLs.removeAll()
-            for url in urls {
-                try await pushPendingURL(url, folderID: folderID)
+            while let url = remaining.first {
+                remaining.removeFirst()
+                do {
+                    try await pushPendingURL(url, folderID: folderID)
+                } catch {
+                    pendingFollowUpPushURLs.insert(url)
+                    for pending in remaining { pendingFollowUpPushURLs.insert(pending) }
+                    throw error
+                }
             }
         }
     }
@@ -292,6 +350,11 @@ extension SyncEngine {
         entry.filename = filename
         entry.title = doc.title
         entry.modifiedAt = now()
+        if entry.state == .conflict {
+            index.setEntry(entry)
+            persistIndex()
+            return
+        }
         if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
             return
         }

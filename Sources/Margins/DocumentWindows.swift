@@ -190,6 +190,12 @@ final class DocumentWindows {
         return true
     }
 
+    func prepareSyncOverwrite(docID: UUID, url: URL, data: Data) -> Bool {
+        guard canSyncOverwriteLocalFile(docID: docID, url: url) else { return false }
+        markSelfWrite(at: url, data: data)
+        return true
+    }
+
     func markSelfWrite(at url: URL, data: Data) {
         let standardized = url.standardizedFileURL
         for state in states.values where state.fileURL.standardizedFileURL == standardized {

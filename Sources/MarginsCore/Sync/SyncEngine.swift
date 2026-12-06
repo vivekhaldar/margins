@@ -38,6 +38,7 @@ public actor SyncEngine {
     let now: @Sendable () -> Date
     var onEvent: (@Sendable (SyncEvent) -> Void)?
     var canOverwriteLocalFile: (@Sendable (UUID, URL) async -> Bool)?
+    var prepareLocalOverwrite: (@Sendable (UUID, URL, Data) async -> Bool)?
     var willWriteLocalFile: (@Sendable (URL, Data) async -> Void)?
 
     public internal(set) var index: SyncIndex
@@ -66,6 +67,10 @@ public actor SyncEngine {
 
     public func setCanOverwriteLocalFile(_ handler: (@Sendable (UUID, URL) async -> Bool)?) {
         self.canOverwriteLocalFile = handler
+    }
+
+    public func setPrepareLocalOverwrite(_ handler: (@Sendable (UUID, URL, Data) async -> Bool)?) {
+        self.prepareLocalOverwrite = handler
     }
 
     public func setWillWriteLocalFile(_ handler: (@Sendable (URL, Data) async -> Void)?) {
@@ -214,6 +219,11 @@ public actor SyncEngine {
         entry.filename = filename
         entry.title = doc.title
         entry.modifiedAt = now()
+        if entry.state == .conflict {
+            index.setEntry(entry)
+            persistIndex()
+            return status
+        }
         if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
             return status
         }

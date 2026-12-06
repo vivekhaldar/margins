@@ -301,14 +301,16 @@
   function noteReview(ch, ok) {
     rev[ok ? 'ok' : 'no']++;
     rev.secs.add(sectionOf(ch));
+    syncEditDirty();
     clearTimeout(revTimer);
     revTimer = setTimeout(flushReview, 700);
   }
   function flushReview() {
     clearTimeout(revTimer);
-    if (!rev.ok && !rev.no) return;
+    if (!rev.ok && !rev.no) { syncEditDirty(); return; }
     post('reviewed', { accepted: rev.ok, rejected: rev.no, sections: [...rev.secs], html: currentHTML() });
     rev = { ok: 0, no: 0, secs: new Set() };
+    syncEditDirty();
   }
 
   function resolve(ch, ok) {
@@ -368,6 +370,9 @@
     editDirty = dirty;
     post('dirty', { dirty });
   }
+  function syncEditDirty() {
+    setEditDirty(editSecs.size > 0 || rev.ok > 0 || rev.no > 0);
+  }
   let annotationInput = null, annotationPaste = null;
   function prepareTypingParagraph() {
     // Give the first native edit a stable parent before WebKit records its undo.
@@ -401,7 +406,7 @@
   function noteEdit(node) {
     if (!node) { const s = getSelection(); node = s && s.anchorNode; }
     editSecs.add(sectionOf(node));
-    setEditDirty(true);
+    syncEditDirty();
     clearTimeout(editTimer);
     editTimer = setTimeout(flushEdits, 1500);
   }
@@ -451,13 +456,13 @@
   });
   function flushEdits() {
     clearTimeout(editTimer);
-    if (!editSecs.size) { setEditDirty(false); return; }
+    if (!editSecs.size) { syncEditDirty(); return; }
     const sections = [...editSecs];
     editSecs = new Set();
     normalize();
     annotations?.sync({silent: true});
     post('edited', { sections, html: currentHTML() });
-    setEditDirty(false);
+    syncEditDirty();
     emitPending();
   }
 
@@ -1368,7 +1373,7 @@
       drawParagraphRuns();
     },
     flushForSave: () => { flushEdits(); flushReview(); },
-    hasPendingEdits: () => editDirty || editSecs.size > 0,
+    hasPendingEdits: () => editDirty || editSecs.size > 0 || rev.ok > 0 || rev.no > 0,
     snapshot: () => { flushEdits(); if (previewState.savedSnapshot()) return previewState.savedSnapshot(); annotations?.sync({silent: true}); return {html: currentHTML(), annotations: annotations?.snapshot()}; },
     html: () => { flushEdits(); return previewState.savedSnapshot()?.html ?? currentHTML(); },
     getBlocks() {

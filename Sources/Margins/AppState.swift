@@ -123,9 +123,15 @@ final class AppState: ObservableObject {
     var instances: [UUID: (config: ProviderConfig, provider: ModelProvider)] = [:]
     let defaults: UserDefaults
     var saveTask: Task<Void, Never>?
-    @Published var reloadGuard = ExternalReloadGuard()
+    var reloadGuard = ExternalReloadGuard() {
+        didSet {
+            if pendingExternalChangeURL != reloadGuard.pendingExternalURL {
+                pendingExternalChangeURL = reloadGuard.pendingExternalURL
+            }
+        }
+    }
     var hasUnsavedLocalEdits: Bool { reloadGuard.hasUnsavedLocalEdits() }
-    var pendingExternalChangeURL: URL? { reloadGuard.pendingExternalURL }
+    @Published private(set) var pendingExternalChangeURL: URL?
     private var settingsObserver: NSObjectProtocol?
     private var projectFolderObserver: NSObjectProtocol?
     let projectFolderStore: ProjectFolderStore

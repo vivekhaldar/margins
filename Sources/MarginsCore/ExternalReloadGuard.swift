@@ -6,6 +6,7 @@ public struct ExternalReloadGuard: Equatable, Sendable {
     public var hasPendingSave = false
     public var lastEditorInputAt: Date?
     public var pendingExternalURL: URL?
+    public var pendingExternalDocument: MarginsDocument?
     public var recentInputWindow: TimeInterval
 
     public init(recentInputWindow: TimeInterval = 2.0) {
@@ -19,22 +20,29 @@ public struct ExternalReloadGuard: Equatable, Sendable {
     }
 
     public mutating func noteEditorDirty(_ dirty: Bool, now: Date = Date()) {
+        if dirty || hasUnflushedEditorEdits { lastEditorInputAt = now }
         hasUnflushedEditorEdits = dirty
-        if dirty { lastEditorInputAt = now }
     }
 
-    public mutating func shouldReloadImmediately(for url: URL, busy: Bool, previewing: Bool, now: Date = Date()) -> Bool {
+    public mutating func shouldReloadImmediately(for url: URL,
+                                                 document: MarginsDocument? = nil,
+                                                 busy: Bool,
+                                                 previewing: Bool,
+                                                 now: Date = Date()) -> Bool {
         guard !busy, !previewing else { return false }
         if hasUnsavedLocalEdits(now: now) {
             pendingExternalURL = url.standardizedFileURL
+            pendingExternalDocument = document
             return false
         }
         pendingExternalURL = nil
+        pendingExternalDocument = nil
         return true
     }
 
     public mutating func clearPendingExternalChange() {
         pendingExternalURL = nil
+        pendingExternalDocument = nil
     }
 
     public mutating func resetForDocumentSwitch() {
@@ -42,5 +50,6 @@ public struct ExternalReloadGuard: Equatable, Sendable {
         hasPendingSave = false
         lastEditorInputAt = nil
         pendingExternalURL = nil
+        pendingExternalDocument = nil
     }
 }

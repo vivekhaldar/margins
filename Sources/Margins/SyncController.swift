@@ -99,6 +99,11 @@ final class SyncController: ObservableObject {
                     DocumentWindows.shared.canSyncOverwriteLocalFile(docID: docID, url: url)
                 }
             }
+            await self.engine.setPrepareLocalOverwrite { docID, url, data in
+                await MainActor.run {
+                    DocumentWindows.shared.prepareSyncOverwrite(docID: docID, url: url, data: data)
+                }
+            }
             await self.engine.setWillWriteLocalFile { url, data in
                 await MainActor.run {
                     DocumentWindows.shared.markSelfWrite(at: url, data: data)
