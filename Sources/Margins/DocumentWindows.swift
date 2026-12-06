@@ -130,7 +130,9 @@ final class DocumentWindows {
                     front.makeKeyAndOrderFront(nil)
                 }
             }
-            state.saveNow(includeEmpty: true)
+            if !FileManager.default.fileExists(atPath: state.fileURL.path) {
+                state.saveNow(includeEmpty: true)
+            }
             self.persistSession()
             if let target = self.pendingFocus.removeValue(forKey: state.fileURL.standardizedFileURL) {
                 self.reveal(in: state, threadID: target.threadID, intentID: target.intentID)
@@ -175,6 +177,23 @@ final class DocumentWindows {
         let standardized = url.standardizedFileURL
         for state in states.values where state.fileURL.standardizedFileURL == standardized {
             state.reloadFromExternalChange(standardized)
+        }
+    }
+
+    func canSyncOverwriteLocalFile(docID: UUID, url: URL) -> Bool {
+        let standardized = url.standardizedFileURL
+        for state in states.values where state.doc.id == docID || state.fileURL.standardizedFileURL == standardized {
+            if state.hasUnsavedLocalEdits || state.busy || state.previewing != nil {
+                return false
+            }
+        }
+        return true
+    }
+
+    func markSelfWrite(at url: URL, data: Data) {
+        let standardized = url.standardizedFileURL
+        for state in states.values where state.fileURL.standardizedFileURL == standardized {
+            state.fileWatcher?.markSelfWrite(data)
         }
     }
 

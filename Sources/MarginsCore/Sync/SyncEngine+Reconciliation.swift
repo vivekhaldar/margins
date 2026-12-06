@@ -6,10 +6,14 @@ extension SyncEngine {
     func performInitialPull(folderID: String, lazyDownload: Bool) async throws {
         let startToken = try await backend.getStartPageToken()
         let remoteFiles = try await backend.listFiles(folderID: folderID)
+        var deferredAny = false
         for remote in remoteFiles where !remote.trashed && remote.name.hasSuffix(".\(MarginsDocument.fileExtension)") {
-            try await reconcileRemoteFile(remote, lazyDownload: lazyDownload)
+            let reconciled = try await reconcileRemoteFile(remote, lazyDownload: lazyDownload)
+            if !reconciled { deferredAny = true }
         }
-        index.startPageToken = startToken
+        if !deferredAny {
+            index.startPageToken = startToken
+        }
         persistIndex()
     }
 
@@ -17,6 +21,7 @@ extension SyncEngine {
         guard let token = index.startPageToken else { return }
         let page = try await backend.listChanges(pageToken: token, folderID: folderID)
         let coalesced = Self.coalesceChanges(page.changes)
+        var deferredAny = false
         for change in coalesced {
             if change.removed {
                 handleRemovedRemoteFile(fileId: change.fileId)
@@ -25,9 +30,12 @@ extension SyncEngine {
             guard let remote = change.file,
                   !remote.trashed,
                   remote.name.hasSuffix(".\(MarginsDocument.fileExtension)") else { continue }
-            try await reconcileRemoteFile(remote, lazyDownload: lazyDownload)
+            let reconciled = try await reconcileRemoteFile(remote, lazyDownload: lazyDownload)
+            if !reconciled { deferredAny = true }
         }
-        index.startPageToken = page.newStartPageToken
+        if !deferredAny {
+            index.startPageToken = page.newStartPageToken
+        }
         persistIndex()
     }
 
@@ -56,7 +64,7 @@ extension SyncEngine {
         }
     }
 
-    private func reconcileRemoteFile(_ remote: RemoteFile, lazyDownload: Bool) async throws {
+    private func reconcileRemoteFile(_ remote: RemoteFile, lazyDownload: Bool) async throws -> Bool {
         let existingEntry = remote.docID.flatMap { index.entry(for: $0) } ?? index.entry(forDriveFileId: remote.id)
 
         // Already up to date on this revision: handle remote rename if needed.
@@ -67,7 +75,7 @@ extension SyncEngine {
                 renameLocalFile(entry: &entry, to: remote.name)
                 index.setEntry(entry)
             }
-            return
+            return true
         }
 
         // New remote document not yet on disk.
@@ -83,7 +91,7 @@ extension SyncEngine {
                 state: .cloudOnly
             )
             index.setEntry(entry)
-            return
+            return true
         }
 
         let file = try SyncDocument(await backend.download(fileID: remote.id)) { remote.docID ?? existingEntry?.docID }
@@ -93,9 +101,10 @@ extension SyncEngine {
         let docID = remote.docID ?? remoteDoc.id
 
         if let entry = index.entry(for: docID) {
-            try reconcileExistingEntry(entry, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
+            return try await reconcileExistingEntry(entry, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
         } else {
-            try saveNewRemoteDocument(docID: docID, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
+            try await saveNewRemoteDocument(docID: docID, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
+            return true
         }
     }
 
@@ -103,7 +112,7 @@ extension SyncEngine {
                                         remote: RemoteFile,
                                         remoteData: Data,
                                         remoteDoc: MarginsDocument,
-                                        remoteHash: String) throws {
+                                        remoteHash: String) async throws -> Bool {
         var entry = existing
         let localURL = entry.localURL(in: documentsFolder)
         let localData = try? Data(contentsOf: localURL)
@@ -118,7 +127,7 @@ extension SyncEngine {
             entry.modifiedAt = remote.modifiedTime ?? entry.modifiedAt
             entry.state = .synced
             index.setEntry(entry)
-            return
+            return true
         }
 
         let hasUnsyncedLocalEdits = localData != nil && localHash != entry.lastSyncedContentHash
@@ -134,7 +143,12 @@ extension SyncEngine {
                 remoteDoc: remoteDoc,
                 remoteHash: remoteHash
             )
-            return
+            return true
+        }
+
+        // Defer overwriting a file whose open editor window has unflushed/unsaved edits.
+        if let canOverwrite = canOverwriteLocalFile, !(await canOverwrite(entry.docID, localURL)) {
+            return false
         }
 
         // Clean remote update.
@@ -142,6 +156,7 @@ extension SyncEngine {
             renameLocalFile(entry: &entry, to: remote.name)
         }
         let targetURL = entry.localURL(in: documentsFolder)
+        await willWriteLocalFile?(targetURL, remoteData)
         try remoteData.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: remoteDoc, at: targetURL)
         entry.driveFileId = remote.id
@@ -152,15 +167,17 @@ extension SyncEngine {
         entry.state = .synced
         index.setEntry(entry)
         onEvent?(.documentPulled(docID: entry.docID, url: targetURL))
+        return true
     }
 
     private func saveNewRemoteDocument(docID: UUID,
                                        remote: RemoteFile,
                                        remoteData: Data,
                                        remoteDoc: MarginsDocument,
-                                       remoteHash: String) throws {
+                                       remoteHash: String) async throws {
         let targetURL = uniqueLocalURL(preferredName: remote.name)
         try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
+        await willWriteLocalFile?(targetURL, remoteData)
         try remoteData.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: remoteDoc, at: targetURL)
         let entry = SyncEntry(

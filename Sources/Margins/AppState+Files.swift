@@ -287,10 +287,11 @@ extension AppState {
         await editor.load(html, annotations: annotations, session: session.uuidString.lowercased())
         guard documentSessionID == session else { return }
         if let snapshot = await editor.snapshot(), documentSessionID == session {
+            let changed = snapshot.html != doc.html || snapshot.annotations != doc.annotations
             doc.html = snapshot.html
             doc.annotations = snapshot.annotations
             mergeAnnotationRuns(snapshot.annotations)
-            if !html.isEmpty { scheduleSave() }
+            if !html.isEmpty, changed { scheduleSave() }
         }
         await editor.setAnnotationRuns(doc.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
         lastRunsJSON = ""

@@ -37,6 +37,8 @@ public actor SyncEngine {
     let hostName: String
     let now: @Sendable () -> Date
     var onEvent: (@Sendable (SyncEvent) -> Void)?
+    var canOverwriteLocalFile: (@Sendable (UUID, URL) async -> Bool)?
+    var willWriteLocalFile: (@Sendable (URL, Data) async -> Void)?
 
     public internal(set) var index: SyncIndex
     public private(set) var status: SyncStatus = .disconnected
@@ -59,6 +61,14 @@ public actor SyncEngine {
 
     public func setEventHandler(_ handler: (@Sendable (SyncEvent) -> Void)?) {
         self.onEvent = handler
+    }
+
+    public func setCanOverwriteLocalFile(_ handler: (@Sendable (UUID, URL) async -> Bool)?) {
+        self.canOverwriteLocalFile = handler
+    }
+
+    public func setWillWriteLocalFile(_ handler: (@Sendable (URL, Data) async -> Void)?) {
+        self.willWriteLocalFile = handler
     }
 
     public func currentIndex() -> SyncIndex { index }
@@ -254,6 +264,7 @@ public actor SyncEngine {
         let data = file.data
         let doc = file.document
         try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
+        await willWriteLocalFile?(targetURL, data)
         try data.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: doc, at: targetURL)
 
