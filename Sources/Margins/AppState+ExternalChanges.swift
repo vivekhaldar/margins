@@ -1,0 +1,67 @@
+import Foundation
+import MarginsCore
+
+extension AppState {
+    func startWatchingCurrentFile() {
+        let watcher = fileWatcher ?? FileChangeWatcher { [weak self] url in
+            Task { @MainActor [weak self] in
+                self?.reloadFromExternalChange(url)
+            }
+        }
+        fileWatcher = watcher
+        watcher.watch(fileURL)
+    }
+
+    func reloadFromExternalChange(_ url: URL) {
+        let standardized = url.standardizedFileURL
+        guard standardized == fileURL.standardizedFileURL else { return }
+        guard !busy, previewing == nil else { return }
+        guard var incoming = try? readDocument(at: standardized).document else { return }
+        incoming.pruneAssets()
+        guard incoming != doc else { return }
+        guard reloadGuard.shouldReloadImmediately(for: standardized, document: incoming, busy: busy, previewing: previewing != nil) else {
+            return
+        }
+        applyExternalDocument(incoming, persistToDisk: false)
+    }
+
+    func applyPendingExternalChange() {
+        guard !busy else { return }
+        guard let url = reloadGuard.pendingExternalURL else { return }
+        let captured = reloadGuard.pendingExternalDocument
+        reloadGuard.clearPendingExternalChange()
+        guard url.standardizedFileURL == fileURL.standardizedFileURL else { return }
+        if var incoming = captured {
+            incoming.pruneAssets()
+            applyExternalDocument(incoming, persistToDisk: true)
+        } else if var incoming = try? readDocument(at: url).document {
+            incoming.pruneAssets()
+            applyExternalDocument(incoming, persistToDisk: false)
+        }
+    }
+
+    func keepLocalOverExternalChange() {
+        reloadGuard.clearPendingExternalChange()
+        Task { await flushAndSave(includeEmpty: true) }
+    }
+
+    private func applyExternalDocument(_ incoming: MarginsDocument, persistToDisk: Bool) {
+        cancelDocumentRuns()
+        previewing = nil
+        saveTask?.cancel()
+        saveTask = nil
+        reloadGuard.resetForDocumentSwitch()
+        doc = incoming
+        projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
+        projectFolderRevision += 1
+        resumeCloudPolling()
+        pending = PendingInfo()
+        let session = documentSessionID
+        Task { await loadEditorDocument(session: session) }
+        if persistToDisk {
+            saveNow(includeEmpty: true)
+        } else if !incoming.versions.isEmpty {
+            writeMarkdown()
+        }
+    }
+}

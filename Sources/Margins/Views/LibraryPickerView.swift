@@ -274,7 +274,31 @@ struct SyncStatusPill: View {
     }
 }
 
-/// Banner shown at the top of a document window when V1 conflict resolution saved a divergent local copy.
+/// Non-destructive banner shown when an external/remote file change arrived while the user was typing.
+struct ExternalChangeBanner: View {
+    let onKeepLocal: () -> Void
+    let onReload: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .foregroundStyle(.themeAccent)
+            Text("This document changed on disk while you were editing. Your local edits were kept.")
+                .font(.callout)
+                .lineLimit(2)
+            Spacer()
+            Button("Keep Local", action: onKeepLocal)
+                .controlSize(.small)
+            Button("Reload from Disk", action: onReload)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.themeThreadBg)
+    }
+}
+
+/// Banner shown at the top of a document window when conflict resolution saved a remote conflict copy.
 struct ConflictBanner: View {
     let conflictFilename: String
     let onOpenConflict: () -> Void
@@ -284,7 +308,7 @@ struct ConflictBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("Sync conflict: your local edits were saved to “\(conflictFilename)” so nothing was lost.")
+            Text("Sync conflict: your local document was kept and the remote version was saved to “\(conflictFilename)”.")
                 .font(.callout)
                 .lineLimit(2)
             Spacer()

@@ -27,6 +27,8 @@ extension AppState {
             if (body["visible"] as? Bool) == false, showOutline { showOutline = false }
         case "pending":
             handlePendingMessage(body)
+        case "dirty":
+            reloadGuard.noteEditorDirty((body["dirty"] as? Bool) ?? false)
         case "edited":
             handleEditedMessage(body)
         case "reviewed":
@@ -148,6 +150,7 @@ extension AppState {
             cancelDocumentRuns()
             saveNow()
             let installedSession = documentSessionID
+            reloadGuard.resetForDocumentSwitch()
             await editor.load(v.html, annotations: v.annotations, session: installedSession.uuidString.lowercased())
             guard documentSessionID == installedSession else { return }
             // Keep every historical run resolvable after a restore; current ranges refer only
@@ -190,6 +193,7 @@ extension AppState {
             // belongs to that outgoing document too.
             self.cancelDocumentRuns()
             self.saveNow()
+            self.reloadGuard.resetForDocumentSwitch()
             self.doc = MarginsDocument()
             self.fileURL = Self.newUntitledURL()
             self.startWatchingCurrentFile()
@@ -212,7 +216,7 @@ extension AppState {
         }
     }
 
-    private func readDocument(at url: URL) throws -> (document: MarginsDocument, needsIDSave: Bool) {
+    func readDocument(at url: URL) throws -> (document: MarginsDocument, needsIDSave: Bool) {
         if SyncController.shared.isInSyncedLibrary(url) {
             let file = try SyncDocument.load(at: url, index: SyncController.shared.index)
             return (file.document, false)
@@ -234,6 +238,7 @@ extension AppState {
                 let reopeningCurrent = self.fileURL.standardizedFileURL == url.standardizedFileURL
                 self.cancelDocumentRuns()
                 self.saveNow()
+                self.reloadGuard.resetForDocumentSwitch()
                 let incoming = reopeningCurrent ? ((try? self.readDocument(at: url).document) ?? document) : document
                 self.doc = incoming
                 self.projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
@@ -282,10 +287,11 @@ extension AppState {
         await editor.load(html, annotations: annotations, session: session.uuidString.lowercased())
         guard documentSessionID == session else { return }
         if let snapshot = await editor.snapshot(), documentSessionID == session {
+            let changed = snapshot.html != doc.html || snapshot.annotations != doc.annotations
             doc.html = snapshot.html
             doc.annotations = snapshot.annotations
             mergeAnnotationRuns(snapshot.annotations)
-            if !html.isEmpty { scheduleSave() }
+            if !html.isEmpty, changed { scheduleSave() }
         }
         await editor.setAnnotationRuns(doc.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
         lastRunsJSON = ""
@@ -357,33 +363,6 @@ extension AppState {
 
     func revealInFinder() { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
 
-    func startWatchingCurrentFile() {
-        let watcher = fileWatcher ?? FileChangeWatcher { [weak self] url in
-            Task { @MainActor [weak self] in
-                self?.reloadFromExternalChange(url)
-            }
-        }
-        fileWatcher = watcher
-        watcher.watch(fileURL)
-    }
-
-    func reloadFromExternalChange(_ url: URL) {
-        guard url.standardizedFileURL == fileURL.standardizedFileURL else { return }
-        guard !busy, previewing == nil else { return }
-        guard var incoming = try? readDocument(at: url).document else { return }
-        incoming.pruneAssets()
-        guard incoming != doc else { return }
-        cancelDocumentRuns()
-        doc = incoming
-        projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
-        projectFolderRevision += 1
-        resumeCloudPolling()
-        pending = PendingInfo()
-        let session = documentSessionID
-        Task { await loadEditorDocument(session: session) }
-        if !incoming.versions.isEmpty { writeMarkdown() }
-    }
-
     private func isUntitled(_ url: URL) -> Bool {
         url.deletingLastPathComponent().standardizedFileURL == Self.documentsFolder.standardizedFileURL
             && url.lastPathComponent.hasPrefix("Untitled")
@@ -391,6 +370,7 @@ extension AppState {
 
     func scheduleSave() {
         saveTask?.cancel()
+        reloadGuard.hasPendingSave = true
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
@@ -400,6 +380,8 @@ extension AppState {
 
     func saveNow(includeEmpty: Bool = false) {
         saveTask?.cancel()
+        saveTask = nil
+        reloadGuard.hasPendingSave = false
         guard includeEmpty || !doc.versions.isEmpty || !doc.intents.isEmpty else { return }
         // Name untitled docs after their title once they have one.
         if isUntitled(fileURL), doc.title != "Untitled" {
@@ -432,7 +414,7 @@ extension AppState {
         fileURL.deletingPathExtension().appendingPathExtension("assets")
     }
 
-    private func writeMarkdown() {
+    func writeMarkdown() {
         let folder = assetsFolderURL
         let folderName = folder.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? folder.lastPathComponent
         let used = MarginsDocument.assetIDs(in: doc.html).filter { doc.assets[$0] != nil }

@@ -37,10 +37,14 @@ public actor SyncEngine {
     let hostName: String
     let now: @Sendable () -> Date
     var onEvent: (@Sendable (SyncEvent) -> Void)?
+    var canOverwriteLocalFile: (@Sendable (UUID, URL) async -> Bool)?
+    var prepareLocalOverwrite: (@Sendable (UUID, URL, Data) async -> Bool)?
+    var willWriteLocalFile: (@Sendable (URL, Data) async -> Void)?
 
     public internal(set) var index: SyncIndex
     public private(set) var status: SyncStatus = .disconnected
     private var isSyncing = false
+    var pendingFollowUpPushURLs: Set<URL> = []
 
     public init(backend: SyncBackend,
                 documentsFolder: URL,
@@ -59,6 +63,18 @@ public actor SyncEngine {
 
     public func setEventHandler(_ handler: (@Sendable (SyncEvent) -> Void)?) {
         self.onEvent = handler
+    }
+
+    public func setCanOverwriteLocalFile(_ handler: (@Sendable (UUID, URL) async -> Bool)?) {
+        self.canOverwriteLocalFile = handler
+    }
+
+    public func setPrepareLocalOverwrite(_ handler: (@Sendable (UUID, URL, Data) async -> Bool)?) {
+        self.prepareLocalOverwrite = handler
+    }
+
+    public func setWillWriteLocalFile(_ handler: (@Sendable (URL, Data) async -> Void)?) {
+        self.willWriteLocalFile = handler
     }
 
     public func currentIndex() -> SyncIndex { index }
@@ -163,6 +179,7 @@ public actor SyncEngine {
             for entry in entriesToPush {
                 try await pushEntry(entry, folderID: folderID)
             }
+            try await drainPendingFollowUpPushes(folderID: folderID)
 
             index.lastSyncedAt = now()
             persistIndex()
@@ -202,6 +219,11 @@ public actor SyncEngine {
         entry.filename = filename
         entry.title = doc.title
         entry.modifiedAt = now()
+        if entry.state == .conflict {
+            index.setEntry(entry)
+            persistIndex()
+            return status
+        }
         if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
             return status
         }
@@ -209,7 +231,10 @@ public actor SyncEngine {
         index.setEntry(entry)
         persistIndex()
 
-        guard !isSyncing else { return status }
+        guard !isSyncing else {
+            pendingFollowUpPushURLs.insert(standardized)
+            return status
+        }
         isSyncing = true
         updateStatus(.syncing)
         defer { isSyncing = false }
@@ -223,6 +248,7 @@ public actor SyncEngine {
                 index.folderID = folderID
             }
             try await pushEntry(entry, folderID: folderID)
+            try await drainPendingFollowUpPushes(folderID: folderID)
             index.lastSyncedAt = now()
             persistIndex()
             let settled = computeSettledStatus()
@@ -254,6 +280,7 @@ public actor SyncEngine {
         let data = file.data
         let doc = file.document
         try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
+        await willWriteLocalFile?(targetURL, data)
         try data.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: doc, at: targetURL)
 
@@ -269,7 +296,9 @@ public actor SyncEngine {
 
     public func clearConflict(for docID: UUID) {
         guard var entry = index.entry(for: docID), entry.state == .conflict else { return }
-        entry.state = .synced
+        let localURL = entry.localURL(in: documentsFolder)
+        let localHash = (try? Data(contentsOf: localURL)).map(Self.sha256Hex)
+        entry.state = (localHash != nil && localHash != entry.lastSyncedContentHash) ? .pendingUpload : .synced
         entry.conflictFilename = nil
         index.setEntry(entry)
         persistIndex()

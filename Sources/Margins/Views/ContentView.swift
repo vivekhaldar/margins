@@ -86,6 +86,12 @@ struct ContentView: View {
             if sync.showOnboarding {
                 SyncOnboardingBanner(sync: sync)
             }
+            if state.pendingExternalChangeURL != nil {
+                ExternalChangeBanner(
+                    onKeepLocal: { state.keepLocalOverExternalChange() },
+                    onReload: { state.applyPendingExternalChange() }
+                )
+            }
             if let entry = sync.entry(for: state.doc.id),
                entry.state == .conflict,
                let conflictName = entry.conflictFilename {

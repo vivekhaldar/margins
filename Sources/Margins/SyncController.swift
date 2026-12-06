@@ -94,6 +94,21 @@ final class SyncController: ObservableObject {
 
         Task { [weak self] in
             guard let self else { return }
+            await self.engine.setCanOverwriteLocalFile { docID, url in
+                await MainActor.run {
+                    DocumentWindows.shared.canSyncOverwriteLocalFile(docID: docID, url: url)
+                }
+            }
+            await self.engine.setPrepareLocalOverwrite { docID, url, data in
+                await MainActor.run {
+                    DocumentWindows.shared.prepareSyncOverwrite(docID: docID, url: url, data: data)
+                }
+            }
+            await self.engine.setWillWriteLocalFile { url, data in
+                await MainActor.run {
+                    DocumentWindows.shared.markSelfWrite(at: url, data: data)
+                }
+            }
             await self.engine.setEventHandler { [weak self] event in
                 Task { @MainActor [weak self] in
                     self?.handle(event)

@@ -52,7 +52,6 @@
     });
   }
 
-
   let previewState = null;
   let links = null, threads = null, findKeys = null;
   const domHelpers = window.MarginsEditorParts.initDom({
@@ -172,14 +171,16 @@
   function noteReview(ch, ok) {
     rev[ok ? 'ok' : 'no']++;
     rev.secs.add(sectionOf(ch));
+    syncEditDirty();
     clearTimeout(revTimer);
     revTimer = setTimeout(flushReview, 700);
   }
   function flushReview() {
     clearTimeout(revTimer);
-    if (!rev.ok && !rev.no) return;
+    if (!rev.ok && !rev.no) { syncEditDirty(); return; }
     post('reviewed', { accepted: rev.ok, rejected: rev.no, sections: [...rev.secs], html: currentHTML() });
     rev = { ok: 0, no: 0, secs: new Set() };
+    syncEditDirty();
   }
 
   function resolve(ch, ok) {
@@ -233,7 +234,9 @@
   }
 
   // ---------- inline edits ----------
-  let editSecs = new Set(), editTimer = null;
+  let editSecs = new Set(), editTimer = null, editDirty = false;
+  const setEditDirty = (dirty) => { if (editDirty !== dirty) { editDirty = dirty; post('dirty', { dirty }); } };
+  const syncEditDirty = () => setEditDirty(editSecs.size > 0 || rev.ok > 0 || rev.no > 0);
   const state = {annotationInput: null, annotationPaste: null};
   function prepareTypingParagraph() {
     // Give the first native edit a stable parent before WebKit records its undo.
@@ -281,6 +284,7 @@
   function noteEdit(node) {
     if (!node) { const s = getSelection(); node = s && s.anchorNode; }
     editSecs.add(sectionOf(node));
+    syncEditDirty();
     clearTimeout(editTimer);
     editTimer = setTimeout(flushEdits, 1500);
   }
@@ -333,12 +337,13 @@
   });
   function flushEdits() {
     clearTimeout(editTimer);
-    if (!editSecs.size) return;
+    if (!editSecs.size) { syncEditDirty(); return; }
     const sections = [...editSecs];
     editSecs = new Set();
     normalize();
     annotations?.sync({silent: true});
     post('edited', { sections, html: currentHTML() });
+    syncEditDirty();
     emitPending();
   }
 
@@ -349,7 +354,6 @@
     scheduleOutline: () => threads.scheduleOutline(),
   });
   const format = command => formatting.format(command);
-
 
   links = window.MarginsEditorParts.initLinksMedia({
     $, doc, post, SAFE_IMG, keepAttr, trackedDiff, normalize, noteEdit, state,
@@ -381,7 +385,7 @@
       if (session != null) nativeSession = session;
       // Native flushes the outgoing document before switching. A load is a new
       // document boundary: a delayed event from the old DOM must never save it.
-      clearTimeout(editTimer); editSecs = new Set();
+      clearTimeout(editTimer); editSecs = new Set(); editDirty = false;
       clearTimeout(revTimer); rev = {ok: 0, no: 0, secs: new Set()};
       state.annotationInput = null; state.annotationPaste = null;
       previewState.reset();
@@ -399,8 +403,7 @@
       return currentHTML();
     },
     setParagraphWorking(step, blockId) {
-      if (blockId) paragraphRuns.set(step, blockId);
-      else paragraphRuns.delete(step);
+      if (blockId) paragraphRuns.set(step, blockId); else paragraphRuns.delete(step);
       drawParagraphRuns();
     },
     flushForSave: () => { flushEdits(); flushReview(); },
@@ -458,18 +461,14 @@
     setZenMode: (options) => window.MarginsZen?.set(options),
     setFonts(docFont, uiFont) {
       const root = document.documentElement.style;
-      if (docFont) root.setProperty('--doc-font', docFont);
-      else root.removeProperty('--doc-font');
-      if (uiFont) root.setProperty('--ui-font', uiFont);
-      else root.removeProperty('--ui-font');
+      if (docFont) root.setProperty('--doc-font', docFont); else root.removeProperty('--doc-font');
+      if (uiFont) root.setProperty('--ui-font', uiFont); else root.removeProperty('--ui-font');
     },
     showFind: (...a) => findKeys.showFind(...a),
     findNext: (...a) => findKeys.findNext(...a),
     editLink: () => links.editLink(),
     refineFailed(cid) { const ch = byCid(cid); if (ch) ch.classList.remove('refining'); },
-    highlightStep(step) {
-      chgs().forEach((c) => c.classList.toggle('peek', step != null && c.dataset.step === String(step)));
-    },
+    highlightStep: (step) => chgs().forEach((c) => c.classList.toggle('peek', step != null && c.dataset.step === String(step))),
     revealStep(step) { const c = select({ step })[0]; if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(c); } },
     preview,
     endPreview,

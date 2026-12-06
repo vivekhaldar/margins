@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 
 extension SyncEngine {
-    func writeConflictCopy(localData: Data, title: String) throws -> URL {
+    func writeConflictCopy(data: Data, title: String) throws -> URL {
         let name = Self.conflictFilename(title: title, hostName: hostName, date: now())
         let url = uniqueLocalURL(preferredName: name)
         try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
-        try localData.write(to: url, options: .atomic)
+        try data.write(to: url, options: .atomic)
         return url
     }
 

@@ -20,6 +20,7 @@ func test(_ name: String, _ body: () throws -> Void) {
 }
 
 runSemanticZoomTests()
+runSyncTypingRegressionTests()
 runGenerationSchemaTests()
 runCoreTests()
 runThemeAndSourcesTests()
