@@ -1373,7 +1373,6 @@
       drawParagraphRuns();
     },
     flushForSave: () => { flushEdits(); flushReview(); },
-    hasPendingEdits: () => editDirty || editSecs.size > 0 || rev.ok > 0 || rev.no > 0,
     snapshot: () => { flushEdits(); if (previewState.savedSnapshot()) return previewState.savedSnapshot(); annotations?.sync({silent: true}); return {html: currentHTML(), annotations: annotations?.snapshot()}; },
     html: () => { flushEdits(); return previewState.savedSnapshot()?.html ?? currentHTML(); },
     getBlocks() {

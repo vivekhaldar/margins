@@ -194,6 +194,19 @@ func runSyncTypingRegressionTests() {
             let remoteAfterPush = try MarginsDocument.decode(try await backend.download(fileID: driveID))
             check(remoteAfterPush.html.contains("Remote revision"), "pushDocument in .conflict does not overwrite remote")
 
+            // A second remote revision while still in .conflict updates the existing conflict copy in place.
+            var remoteDoc2 = remoteDoc
+            remoteDoc2.snapshot(html: "<h1>Essay</h1><p>Remote revision 2</p>", slug: "remote2", author: .you)
+            _ = try await backend.updateRemote(fileID: driveID, doc: remoteDoc2)
+            _ = await engine.syncAll()
+            let conflictFiles = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == MarginsDocument.fileExtension && $0.lastPathComponent.contains("(Conflict on ") }
+            check(conflictFiles.count == 1, "subsequent remote revisions in .conflict update existing conflict copy instead of duplicating")
+            if let onlyConflict = conflictFiles.first {
+                let updatedConflict = try MarginsDocument.decode(Data(contentsOf: onlyConflict))
+                check(updatedConflict.html.contains("Remote revision 2"), "existing conflict copy reflects latest remote revision")
+            }
+
             // scanLocalLibrary and clearConflict keep the original entry bound to Essay.margins.
             _ = await engine.scanLocalLibrary()
             let scannedFilename = await engine.currentIndex().entry(for: doc.id)?.filename
