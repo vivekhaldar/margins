@@ -244,14 +244,61 @@ extension SyncEngine {
             existingFileID: entry.driveFileId
         )
 
-        var updated = entry
+        let diskHash = (try? Data(contentsOf: localURL)).map(Self.sha256Hex)
+        let unchangedOnDisk = (diskHash == localHash)
+
+        var updated = index.entry(for: entry.docID) ?? entry
         updated.driveFileId = uploaded.id
         updated.lastSyncedRevision = uploaded.headRevisionId
         updated.lastSyncedContentHash = localHash
-        updated.title = localDoc.title
-        updated.modifiedAt = uploaded.modifiedTime ?? now()
-        updated.state = .synced
+        if unchangedOnDisk {
+            updated.title = localDoc.title
+            updated.modifiedAt = uploaded.modifiedTime ?? now()
+            updated.state = .synced
+        } else {
+            updated.state = .pendingUpload
+            pendingFollowUpPushURLs.insert(localURL.standardizedFileURL)
+        }
         index.setEntry(updated)
+    }
+
+    func drainPendingFollowUpPushes(folderID: String) async throws {
+        var attempts = 0
+        while !pendingFollowUpPushURLs.isEmpty, attempts < 8 {
+            attempts += 1
+            let urls = Array(pendingFollowUpPushURLs)
+            pendingFollowUpPushURLs.removeAll()
+            for url in urls {
+                try await pushPendingURL(url, folderID: folderID)
+            }
+        }
+    }
+
+    private func pushPendingURL(_ url: URL, folderID: String) async throws {
+        let file: SyncDocument
+        do { file = try SyncDocument.load(at: url, index: index) }
+        catch is DecodingError { return }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return }
+        let doc = file.document
+        let hash = Self.sha256Hex(file.data)
+        let filename = url.lastPathComponent
+        var entry = index.entry(for: doc.id) ?? SyncEntry(
+            docID: doc.id,
+            filename: filename,
+            title: doc.title,
+            modifiedAt: now(),
+            state: .pendingUpload
+        )
+        entry.filename = filename
+        entry.title = doc.title
+        entry.modifiedAt = now()
+        if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
+            return
+        }
+        entry.state = .pendingUpload
+        index.setEntry(entry)
+        persistIndex()
+        try await pushEntry(entry, folderID: folderID)
     }
 
     /// Returns `true` if a remote conflict was detected and resolved locally (skipping upload).

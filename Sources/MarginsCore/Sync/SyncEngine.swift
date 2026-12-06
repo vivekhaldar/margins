@@ -43,6 +43,7 @@ public actor SyncEngine {
     public internal(set) var index: SyncIndex
     public private(set) var status: SyncStatus = .disconnected
     private var isSyncing = false
+    var pendingFollowUpPushURLs: Set<URL> = []
 
     public init(backend: SyncBackend,
                 documentsFolder: URL,
@@ -173,6 +174,7 @@ public actor SyncEngine {
             for entry in entriesToPush {
                 try await pushEntry(entry, folderID: folderID)
             }
+            try await drainPendingFollowUpPushes(folderID: folderID)
 
             index.lastSyncedAt = now()
             persistIndex()
@@ -219,7 +221,10 @@ public actor SyncEngine {
         index.setEntry(entry)
         persistIndex()
 
-        guard !isSyncing else { return status }
+        guard !isSyncing else {
+            pendingFollowUpPushURLs.insert(standardized)
+            return status
+        }
         isSyncing = true
         updateStatus(.syncing)
         defer { isSyncing = false }
@@ -233,6 +238,7 @@ public actor SyncEngine {
                 index.folderID = folderID
             }
             try await pushEntry(entry, folderID: folderID)
+            try await drainPendingFollowUpPushes(folderID: folderID)
             index.lastSyncedAt = now()
             persistIndex()
             let settled = computeSettledStatus()
