@@ -48,7 +48,9 @@ jobs:
             exit 0
           fi
 
-          python3 -m pip install --quiet desloppify
+          DESLOPPIFY_VENV="${RUNNER_TEMP}/desloppify-venv"
+          python3 -m venv "$DESLOPPIFY_VENV"
+          "${DESLOPPIFY_VENV}/bin/pip" install --quiet desloppify
 
           HEAD_STATE="${RUNNER_TEMP}/desloppify-head.json"
           BASE_STATE="${RUNNER_TEMP}/desloppify-base.json"
@@ -57,8 +59,8 @@ jobs:
           git worktree add --detach "$BASE_DIR" "$BASE_SHA" >/dev/null
           trap 'git worktree remove --force "$BASE_DIR" >/dev/null 2>&1 || true' EXIT
 
-          desloppify --exclude .build --exclude build scan --path . --state "$HEAD_STATE" --profile ci --no-badge >/dev/null || true
-          desloppify --exclude .build --exclude build scan --path "$BASE_DIR" --state "$BASE_STATE" --profile ci --no-badge >/dev/null || true
+          "${DESLOPPIFY_VENV}/bin/desloppify" --exclude .build --exclude build scan --path . --state "$HEAD_STATE" --profile ci --no-badge >/dev/null || true
+          "${DESLOPPIFY_VENV}/bin/desloppify" --exclude .build --exclude build scan --path "$BASE_DIR" --state "$BASE_STATE" --profile ci --no-badge >/dev/null || true
 
           CHANGED_FILES="$CHANGED" HEAD_STATE="$HEAD_STATE" BASE_STATE="$BASE_STATE" python3 - <<'PY'
           import json, os, pathlib
