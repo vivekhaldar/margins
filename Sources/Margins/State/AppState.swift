@@ -23,7 +23,7 @@ final class AppState: ObservableObject {
     @Published var doc = MarginsDocument() { didSet { scheduleThreads(); refreshSemanticZoomWordCount() } }
     @Published var fileURL: URL
     @Published var pending = PendingInfo() { didSet { scheduleThreads() } }
-    @Published var inFlight = 0
+    @Published var inFlight = 0 { didSet { if inFlight != oldValue { notifyInterruptibleAgentsChanged() } } }
     @Published var previewing: Version?
     @Published var showHistory = false
     @Published var showOutline = true {
@@ -47,7 +47,7 @@ final class AppState: ObservableObject {
     @Published var permissionAsks: [Int: PermissionAsk] = [:] { didSet { scheduleThreads() } }
     var threadsPush: Task<Void, Never>?
     var lastThreadsJSON = ""
-    var running: [Int: Task<Void, Never>] = [:]
+    var running: [Int: Task<Void, Never>] = [:] { didSet { if running.count != oldValue.count { notifyInterruptibleAgentsChanged() } } }
     var documentSessionID = UUID()
     var activeRunIDs: [Int: UUID] = [:]
     var lastRunsJSON = ""
@@ -55,7 +55,9 @@ final class AppState: ObservableObject {
     var thoughtBreak: Set<Int> = []
     @Published var lastError: String?
     @Published var semanticZoomStop: SemanticZoomStop = .full
-    @Published var semanticZoomLoading = false
+    @Published var semanticZoomLoading = false {
+        didSet { if semanticZoomLoading != oldValue { notifyInterruptibleAgentsChanged() } }
+    }
     @Published var semanticZoomError: String?
     @Published var semanticZoomWordCount = 0
     @Published var semanticZoomSourceWordCount = 0
@@ -176,7 +178,17 @@ final class AppState: ObservableObject {
         }
     }
     @Published var ampAuthStatus: AmpPreflightStatus?
-    var ampStreamTasks: [UUID: Task<Void, Never>] = [:]
+    var ampStreamTasks: [UUID: Task<Void, Never>] = [:] {
+        didSet { if ampStreamTasks.count != oldValue.count { notifyInterruptibleAgentsChanged() } }
+    }
+    /// Local runs, live Amp streams, and semantic zoom generation that must finish before an update restart.
+    var interruptibleAgentCount: Int {
+        max(inFlight, running.count) + ampStreamTasks.count + (semanticZoomLoading ? 1 : 0)
+    }
+
+    private func notifyInterruptibleAgentsChanged() {
+        NotificationCenter.default.post(name: .marginsInterruptibleAgentsChanged, object: self)
+    }
     let ampSerializer = AmpTurnSerializer()
     /// Shared by every window so the key is read from `pass` (and pinentry shown) at most once per launch.
     static let sharedAmpClient = AmpCloudClient()

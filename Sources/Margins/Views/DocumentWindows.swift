@@ -63,6 +63,10 @@ final class DocumentWindows {
         NSApp.orderedWindows.lazy.compactMap { self.states[ObjectIdentifier($0)] }.first
     }
 
+    var activeInterruptibleAgentCount: Int {
+        states.values.reduce(0) { $0 + $1.interruptibleAgentCount }
+    }
+
     func makeState(url: URL?) -> AppState {
         var documentURL = url
         if !madeInitialWindow {
@@ -122,6 +126,9 @@ final class DocumentWindows {
                     window.center()
                 }
                 if saved.miniaturized { window.miniaturize(nil) }
+                if let draft = saved.composerDraft, !draft.isEmpty, state.composerDraft.isEmpty {
+                    state.composerDraft = draft
+                }
             }
             if self.restoring.isEmpty, self.pendingRegistrations == 0, let active = self.activeRestoreURL {
                 self.activeRestoreURL = nil
@@ -148,7 +155,13 @@ final class DocumentWindows {
         ordered.insert(contentsOf: windows.values.filter { !included.contains(ObjectIdentifier($0)) }, at: 0)
         let entries = ordered.compactMap { window -> WindowSession.Window? in
             guard let state = states[ObjectIdentifier(window)] else { return nil }
-            return .init(url: state.fileURL, frame: NSStringFromRect(window.frame), miniaturized: window.isMiniaturized)
+            let draft = state.composerDraft.isEmpty ? nil : state.composerDraft
+            return .init(
+                url: state.fileURL,
+                frame: NSStringFromRect(window.frame),
+                miniaturized: window.isMiniaturized,
+                composerDraft: draft
+            )
         }
         let session = WindowSession(windows: entries, activeURL: keyState?.fileURL)
         if let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: Self.sessionKey) }
@@ -214,6 +227,7 @@ final class DocumentWindows {
             self?.closingSaves[id] = nil
         }
         persistSession()
+        NotificationCenter.default.post(name: .marginsInterruptibleAgentsChanged, object: nil)
     }
 
     func open(_ url: URL) {
