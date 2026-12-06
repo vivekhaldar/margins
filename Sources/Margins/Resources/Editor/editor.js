@@ -362,7 +362,12 @@
   }
 
   // ---------- inline edits ----------
-  let editSecs = new Set(), editTimer = null;
+  let editSecs = new Set(), editTimer = null, editDirty = false;
+  function setEditDirty(dirty) {
+    if (editDirty === dirty) return;
+    editDirty = dirty;
+    post('dirty', { dirty });
+  }
   let annotationInput = null, annotationPaste = null;
   function prepareTypingParagraph() {
     // Give the first native edit a stable parent before WebKit records its undo.
@@ -396,6 +401,7 @@
   function noteEdit(node) {
     if (!node) { const s = getSelection(); node = s && s.anchorNode; }
     editSecs.add(sectionOf(node));
+    setEditDirty(true);
     clearTimeout(editTimer);
     editTimer = setTimeout(flushEdits, 1500);
   }
@@ -445,12 +451,13 @@
   });
   function flushEdits() {
     clearTimeout(editTimer);
-    if (!editSecs.size) return;
+    if (!editSecs.size) { setEditDirty(false); return; }
     const sections = [...editSecs];
     editSecs = new Set();
     normalize();
     annotations?.sync({silent: true});
     post('edited', { sections, html: currentHTML() });
+    setEditDirty(false);
     emitPending();
   }
 
@@ -1338,7 +1345,7 @@
       if (session != null) nativeSession = session;
       // Native flushes the outgoing document before switching. A load is a new
       // document boundary: a delayed event from the old DOM must never save it.
-      clearTimeout(editTimer); editSecs = new Set();
+      clearTimeout(editTimer); editSecs = new Set(); editDirty = false;
       clearTimeout(revTimer); rev = {ok: 0, no: 0, secs: new Set()};
       annotationInput = null; annotationPaste = null;
       previewState.reset();
@@ -1361,6 +1368,7 @@
       drawParagraphRuns();
     },
     flushForSave: () => { flushEdits(); flushReview(); },
+    hasPendingEdits: () => editDirty || editSecs.size > 0,
     snapshot: () => { flushEdits(); if (previewState.savedSnapshot()) return previewState.savedSnapshot(); annotations?.sync({silent: true}); return {html: currentHTML(), annotations: annotations?.snapshot()}; },
     html: () => { flushEdits(); return previewState.savedSnapshot()?.html ?? currentHTML(); },
     getBlocks() {

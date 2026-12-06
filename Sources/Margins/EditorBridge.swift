@@ -99,6 +99,11 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         _ = try? await call("window.margins.flushForSave()")
     }
 
+    func hasPendingEdits() async -> Bool {
+        guard isReady else { return false }
+        return (try? await call("return window.margins.hasPendingEdits()") as? Bool) ?? false
+    }
+
     func html() async -> String? {
         try? await call("return window.margins.html()") as? String
     }
