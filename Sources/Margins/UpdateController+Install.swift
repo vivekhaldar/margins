@@ -328,6 +328,7 @@ extension UpdateController {
             relaunch_on_failure "macOS prevented replacing Margins.app in place. Download the update from GitHub instead."
         fi
         if ! mv "$STAGED_APP" "$TARGET_APP" 2>/dev/null; then
+            rm -rf "$TARGET_APP" 2>/dev/null || true
             mv "$BACKUP_APP" "$TARGET_APP" 2>/dev/null || true
             relaunch_on_failure "Could not move the updated Margins.app into place. Download the update from GitHub instead."
         fi

@@ -49,6 +49,7 @@ final class UpdateController: ObservableObject {
     private var launchCheckTask: Task<Void, Never>?
     private var agentObserver: NSObjectProtocol?
     private var started = false
+    private var isTerminating = false
 
     var installEligibility: UpdateInstallEligibility {
         UpdateEligibility.evaluateInstallEligibility(bundleURL: bundleURL)
@@ -118,12 +119,14 @@ final class UpdateController: ObservableObject {
 
     /// Cancels any pending deferred update if the user explicitly quits Margins.
     func handleManualQuit() {
+        isTerminating = true
         if case .restarting = phase { return }
         activeInstallID = nil
         graceTimerTask?.cancel()
         graceTimerTask = nil
         installTask?.cancel()
         installTask = nil
+        phase = UpdateEligibility.handleCancel(phase: phase, eligibility: installEligibility)
     }
 
     private func schedulePeriodicChecks() {
@@ -332,6 +335,7 @@ final class UpdateController: ObservableObject {
     }
 
     func handleInterruptibleAgentCountChanged() {
+        guard !isTerminating else { return }
         let count = DocumentWindows.shared.activeInterruptibleAgentCount
         let transition = UpdateEligibility.handleAgentCountChange(phase: phase, activeAgents: count)
         phase = transition.phase
@@ -347,7 +351,7 @@ final class UpdateController: ObservableObject {
     private func scheduleRestartAfterGrace() {
         graceTimerTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(UpdateEligibility.restartGracePeriod))
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, !self.isTerminating else { return }
             self.graceTimerTask = nil
             let count = DocumentWindows.shared.activeInterruptibleAgentCount
             let stagedURL: URL? = if case .waitingForAgents(_, let url, _) = self.phase { url } else { nil }
