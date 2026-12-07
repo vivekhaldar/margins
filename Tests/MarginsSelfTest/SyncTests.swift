@@ -179,10 +179,22 @@ func runSyncTests() {
             check(healedDoc.id != doc.id, "duplicate conflict copy is reassigned a fresh doc.id on disk")
             check(healedFields?["extraField"] as? String == "preserve-me", "reassigned conflict copy preserves unknown fields")
 
+            let manualCopyDoc = try MarginsDocument.decode(Data(contentsOf: manualCopyURL))
+            check(manualCopyDoc.id != doc.id && manualCopyDoc.id != healedDoc.id, "non-conflict manual duplicate is also reassigned a distinct doc.id")
+            check(scanned.entry(for: manualCopyDoc.id)?.filename == "Zzz Manual Copy.margins", "manual duplicate is indexed under its own doc.id")
+
+            // Simulate an open window overwriting the conflict copy back with the old ID:
+            // re-healing must converge deterministically to the same ID without creating ghost entries.
             let afterSync = await engine.syncAll()
             if case .synced = afterSync { check(true, "syncAll after duplicate-ID self-heal settles to synced") } else { check(false, "expected synced, got \(afterSync)") }
             let afterRev = await backend.fileMeta(driveID)?.headRevisionId
             check(afterRev == originalRev, "canonical Drive file is not overwritten by duplicate conflict copy")
+
+            try conflictBytes.write(to: conflictURL, options: .atomic)
+            let rescan = await engine.scanLocalLibrary()
+            let rehealedDoc = try MarginsDocument.decode(Data(contentsOf: conflictURL))
+            check(rehealedDoc.id == healedDoc.id, "repeated self-heal converges deterministically to the same doc.id")
+            check(rescan.entries.count == 3, "repeated self-heal leaves no ghost entries")
 
             // Hijacked index recovery: even if existing.filename pointed at a conflict copy, prefer non-conflict file.
             let hijackedDir = FileManager.default.temporaryDirectory.appendingPathComponent("margins-sync-hijack-\(UUID().uuidString)")

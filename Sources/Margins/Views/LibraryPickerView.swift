@@ -194,11 +194,11 @@ struct SyncStatusPill: View {
 
     private var documentStateLabel: String {
         switch docEntry?.state {
-        case .pendingUpload: return "Pending"
+        case .pendingUpload, nil: return "Pending"
         case .downloading: return "Downloading"
         case .cloudOnly: return "Cloud-only"
         case .conflict: return "Conflict"
-        case .synced, nil: return "Synced"
+        case .synced: return "Synced"
         }
     }
 
@@ -217,11 +217,11 @@ struct SyncStatusPill: View {
 
     private var documentStateIcon: String {
         switch docEntry?.state {
-        case .pendingUpload: return "icloud.and.arrow.up"
+        case .pendingUpload, nil: return "icloud.and.arrow.up"
         case .downloading: return "icloud.and.arrow.down"
         case .cloudOnly: return "icloud"
         case .conflict: return "exclamationmark.triangle.fill"
-        case .synced, nil: return "checkmark.icloud"
+        case .synced: return "checkmark.icloud"
         }
     }
 

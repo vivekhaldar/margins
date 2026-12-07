@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OSLog
 
 public enum SyncStatus: Equatable, Sendable {
     case disconnected
@@ -90,6 +91,8 @@ public actor SyncEngine {
         }
     }
 
+    private static let logger = Logger(subsystem: "com.vivekhaldar.margins", category: "SyncEngine")
+
     private struct ScannedFile {
         let url: URL
         let filename: String
@@ -135,19 +138,7 @@ public actor SyncEngine {
             indexScannedFile(canonical)
 
             for (idx, duplicate) in candidates.enumerated() where idx != canonicalIdx {
-                guard Self.isConflictFilename(duplicate.filename),
-                      let reassigned = try? SyncDocument.reassignID(at: duplicate.url) else {
-                    continue
-                }
-                let reassignedScanned = ScannedFile(
-                    url: duplicate.url,
-                    filename: duplicate.filename,
-                    file: reassigned,
-                    hash: Self.sha256Hex(reassigned.data),
-                    mtime: duplicate.mtime
-                )
-                seenIDs.insert(reassigned.document.id)
-                indexScannedFile(reassignedScanned)
+                healDuplicateFile(duplicate, originalID: docID, seenIDs: &seenIDs)
             }
         }
 
@@ -164,6 +155,44 @@ public actor SyncEngine {
 
         persistIndex()
         return index
+    }
+
+    private func healDuplicateFile(_ duplicate: ScannedFile, originalID: UUID, seenIDs: inout Set<UUID>) {
+        var newID = Self.derivedDuplicateID(from: originalID, filename: duplicate.filename)
+        if seenIDs.contains(newID) {
+            newID = UUID()
+        }
+        let reassigned: SyncDocument
+        do {
+            reassigned = try SyncDocument.reassignID(at: duplicate.url, to: newID)
+        } catch {
+            Self.logger.error("Failed to reassign duplicate doc.id for \(duplicate.filename, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        let mtime = (try? duplicate.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? duplicate.mtime
+        let reassignedScanned = ScannedFile(
+            url: duplicate.url,
+            filename: duplicate.filename,
+            file: reassigned,
+            hash: Self.sha256Hex(reassigned.data),
+            mtime: mtime
+        )
+        seenIDs.insert(reassigned.document.id)
+        indexScannedFile(reassignedScanned)
+        onEvent?(.documentPulled(docID: reassigned.document.id, url: duplicate.url))
+    }
+
+    static func derivedDuplicateID(from originalID: UUID, filename: String) -> UUID {
+        let digest = Array(SHA256.hash(data: Data("\(originalID.uuidString):\(filename)".utf8)))
+        var bytes = Array(digest.prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
     }
 
     private func indexScannedFile(_ scanned: ScannedFile) {
