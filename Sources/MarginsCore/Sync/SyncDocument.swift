@@ -29,15 +29,37 @@ public struct SyncDocument {
             data = original
         } else {
             doc.id = legacyID() ?? doc.id
-            // Change only the top-level identity. Preserve unknown fields and the
-            // original version history, even when older versions also lack IDs.
-            guard var fields = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
-                throw SyncError.invalidResponse("Expected a Margins document object.")
-            }
-            fields["id"] = doc.id.uuidString
-            data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+            data = try Self.rewritingID(original, to: doc.id)
         }
         document = doc
+    }
+
+    /// Returns a copy of `original` with only the top-level `"id"` field replaced,
+    /// preserving unknown fields and version history.
+    public static func rewritingID(_ original: Data, to newID: UUID = UUID()) throws -> Data {
+        guard var fields = try JSONSerialization.jsonObject(with: original) as? [String: Any] else {
+            throw SyncError.invalidResponse("Expected a Margins document object.")
+        }
+        fields["id"] = newID.uuidString
+        return try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+    }
+
+    /// Rewrites the top-level `"id"` field of the `.margins` file at `url` to a fresh UUID
+    /// under file coordination, returning the newly loaded `SyncDocument`.
+    public static func reassignID(at url: URL, to newID: UUID = UUID()) throws -> SyncDocument {
+        var error: NSError?
+        var result: Result<SyncDocument, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &error) { target in
+            result = Result {
+                let bytes = try Data(contentsOf: target)
+                let rewritten = try rewritingID(bytes, to: newID)
+                let contents = try Contents.decode(rewritten)
+                try rewritten.write(to: target, options: .atomic)
+                return SyncDocument(data: rewritten, document: contents.document)
+            }
+        }
+        if let result { return try result.get() }
+        throw error ?? CocoaError(.fileWriteUnknown) as NSError
     }
 
     /// Persist a legacy ID before any caller can index, open or upload it. Re-read

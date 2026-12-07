@@ -120,10 +120,106 @@ func runSyncTests() {
             let conflictURL = dir.appendingPathComponent(entry!.conflictFilename!)
             let conflictDoc = try MarginsDocument.decode(Data(contentsOf: conflictURL))
             let canonicalDoc = try MarginsDocument.decode(Data(contentsOf: url))
+            check(conflictDoc.id != doc.id, "conflict copy receives a distinct doc.id")
             check(canonicalDoc.html.contains("Mac A edit"), "local-first conflict keeps local edit in canonical file")
             check(conflictDoc.html.contains("Mac B edit"), "conflict copy preserves remote edit")
+
+            // Clearing the conflict and resyncing settles cleanly without regenerating conflicts.
+            await engine.clearConflict(for: doc.id)
+            let settledStatus = await engine.syncAll()
+            if case .synced = settledStatus { check(true, "clearConflict + syncAll settles to synced") } else { check(false, "expected synced after clearing conflict, got \(settledStatus)") }
+            let settledIndex = await engine.currentIndex()
+            check(settledIndex.conflictCount == 0, "no conflicts remain after clear + resync")
+            check(settledIndex.entry(for: doc.id)?.filename == "Notes.margins", "canonical entry still points to Notes.margins")
+            check(settledIndex.entry(for: conflictDoc.id)?.filename == entry?.conflictFilename, "conflict copy is indexed under its own doc.id")
         } catch {
             check(false, "conflict resolution test threw \(error)")
+        }
+
+        // 2b. Duplicate doc.id guard and self-healing for legacy conflict copies
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("margins-sync-dup-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+
+            let backend = InMemorySyncBackend()
+            let indexURL = dir.appendingPathComponent("sync-index.json")
+            let engine = SyncEngine(backend: backend, documentsFolder: dir, indexURL: indexURL, hostName: "Studio")
+
+            var doc = MarginsDocument()
+            doc.snapshot(html: "<h1>Canonical</h1><p>Original</p>", slug: "orig", author: .you)
+            let canonicalURL = dir.appendingPathComponent("Canonical.margins")
+            let canonicalData = try doc.encoded()
+            try canonicalData.write(to: canonicalURL, options: .atomic)
+            _ = await engine.syncAll()
+            let driveID = await engine.currentIndex().entry(for: doc.id)!.driveFileId!
+            let originalRev = await backend.fileMeta(driveID)?.headRevisionId
+
+            // Simulate a legacy conflict copy sharing the exact same doc.id (plus an unknown field)
+            let conflictName = "Canonical (Conflict on Mac 2025-01-01).margins"
+            let conflictURL = dir.appendingPathComponent(conflictName)
+            var conflictJSON = try JSONSerialization.jsonObject(with: canonicalData) as! [String: Any]
+            conflictJSON["html"] = "<h1>Canonical</h1><p>Stale conflict edit</p>"
+            conflictJSON["extraField"] = "preserve-me"
+            let conflictBytes = try JSONSerialization.data(withJSONObject: conflictJSON, options: [.sortedKeys])
+            try conflictBytes.write(to: conflictURL, options: .atomic)
+
+            // Also simulate a non-conflict manual copy sharing doc.id
+            let manualCopyURL = dir.appendingPathComponent("Zzz Manual Copy.margins")
+            try conflictBytes.write(to: manualCopyURL, options: .atomic)
+
+            let scanned = await engine.scanLocalLibrary()
+            let canonicalEntry = scanned.entry(for: doc.id)
+            check(canonicalEntry?.filename == "Canonical.margins", "scanLibrary keeps canonical filename despite duplicate-ID files")
+            check(canonicalEntry?.state == .synced, "duplicate-ID files do not flip canonical entry to pendingUpload")
+
+            let healedData = try Data(contentsOf: conflictURL)
+            let healedFields = try JSONSerialization.jsonObject(with: healedData) as? [String: Any]
+            let healedDoc = try MarginsDocument.decode(healedData)
+            check(healedDoc.id != doc.id, "duplicate conflict copy is reassigned a fresh doc.id on disk")
+            check(healedFields?["extraField"] as? String == "preserve-me", "reassigned conflict copy preserves unknown fields")
+
+            let manualCopyDoc = try MarginsDocument.decode(Data(contentsOf: manualCopyURL))
+            check(manualCopyDoc.id != doc.id && manualCopyDoc.id != healedDoc.id, "non-conflict manual duplicate is also reassigned a distinct doc.id")
+            check(scanned.entry(for: manualCopyDoc.id)?.filename == "Zzz Manual Copy.margins", "manual duplicate is indexed under its own doc.id")
+
+            // Simulate an open window overwriting the conflict copy back with the old ID:
+            // re-healing must converge deterministically to the same ID without creating ghost entries.
+            let afterSync = await engine.syncAll()
+            if case .synced = afterSync { check(true, "syncAll after duplicate-ID self-heal settles to synced") } else { check(false, "expected synced, got \(afterSync)") }
+            let afterRev = await backend.fileMeta(driveID)?.headRevisionId
+            check(afterRev == originalRev, "canonical Drive file is not overwritten by duplicate conflict copy")
+
+            try conflictBytes.write(to: conflictURL, options: .atomic)
+            let rescan = await engine.scanLocalLibrary()
+            let rehealedDoc = try MarginsDocument.decode(Data(contentsOf: conflictURL))
+            check(rehealedDoc.id == healedDoc.id, "repeated self-heal converges deterministically to the same doc.id")
+            check(rescan.entries.count == 3, "repeated self-heal leaves no ghost entries")
+
+            // Hijacked index recovery: even if existing.filename pointed at a conflict copy, prefer non-conflict file.
+            let hijackedDir = FileManager.default.temporaryDirectory.appendingPathComponent("margins-sync-hijack-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: hijackedDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: hijackedDir) }
+            let hijackedIdxURL = hijackedDir.appendingPathComponent("sync-index.json")
+            try canonicalData.write(to: hijackedDir.appendingPathComponent("Paseo.margins"), options: .atomic)
+            try conflictBytes.write(to: hijackedDir.appendingPathComponent("Paseo (Conflict on Air 2025-01-01).margins"), options: .atomic)
+            var hijackedIdx = SyncIndex(folderID: "f1", startPageToken: "1")
+            hijackedIdx.setEntry(SyncEntry(
+                docID: doc.id,
+                driveFileId: "r1",
+                lastSyncedRevision: "1",
+                lastSyncedContentHash: SyncEngine.sha256Hex(canonicalData),
+                filename: "Paseo (Conflict on Air 2025-01-01).margins",
+                title: "Paseo",
+                state: .conflict,
+                conflictFilename: "Paseo (Conflict on Pro 2025-01-02).margins"
+            ))
+            try hijackedIdx.save(to: hijackedIdxURL)
+            let recoveringEngine = SyncEngine(backend: InMemorySyncBackend(), documentsFolder: hijackedDir, indexURL: hijackedIdxURL)
+            let recovered = await recoveringEngine.scanLocalLibrary()
+            check(recovered.entry(for: doc.id)?.filename == "Paseo.margins", "scanLibrary recovers canonical non-conflict file from hijacked index")
+        } catch {
+            check(false, "duplicate doc.id regression test threw \(error)")
         }
 
         // 3. Offline queue + retry, deduplication by doc.id, and cloudOnly on-demand download
