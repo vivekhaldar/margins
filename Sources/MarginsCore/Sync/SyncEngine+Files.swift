@@ -5,9 +5,14 @@ extension SyncEngine {
     func writeConflictCopy(data: Data, title: String) throws -> URL {
         let name = Self.conflictFilename(title: title, hostName: hostName, date: now())
         let url = uniqueLocalURL(preferredName: name)
+        let conflictData = try SyncDocument.rewritingID(data)
         try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
+        try conflictData.write(to: url, options: .atomic)
         return url
+    }
+
+    public static func isConflictFilename(_ filename: String) -> Bool {
+        filename.range(of: #" \(Conflict on [^)]+\)"#, options: .regularExpression) != nil
     }
 
     public static func conflictFilename(title: String, hostName: String, date: Date) -> String {

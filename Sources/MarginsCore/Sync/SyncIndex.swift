@@ -104,6 +104,10 @@ public struct SyncIndex: Codable, Equatable, Sendable {
         entries.values.filter { $0.state == .conflict }.count
     }
 
+    public var conflictEntries: [SyncEntry] {
+        sortedByRecency.filter { $0.state == .conflict }
+    }
+
     public var pendingUploadCount: Int {
         entries.values.filter { $0.state == .pendingUpload }.count
     }

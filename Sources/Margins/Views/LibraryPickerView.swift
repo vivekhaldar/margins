@@ -180,10 +180,26 @@ struct SyncStatusPill: View {
     }
 
     private var pillLabel: String {
-        if !sync.isConnected { return "Local" }
-        if isExternalFile { return "Local" }
+        if !sync.isConnected || isExternalFile { return "Local" }
         if docEntry?.state == .conflict { return "Conflict" }
-        return sync.status.label
+        switch sync.status {
+        case .disconnected: return "Local"
+        case .syncing: return "Syncing…"
+        case .offline: return "Offline"
+        case .error: return "Sync Error"
+        case .synced, .conflict:
+            return documentStateLabel
+        }
+    }
+
+    private var documentStateLabel: String {
+        switch docEntry?.state {
+        case .pendingUpload: return "Pending"
+        case .downloading: return "Downloading"
+        case .cloudOnly: return "Cloud-only"
+        case .conflict: return "Conflict"
+        case .synced, nil: return "Synced"
+        }
     }
 
     private var pillIcon: String {
@@ -191,11 +207,21 @@ struct SyncStatusPill: View {
         if docEntry?.state == .conflict { return "exclamationmark.triangle.fill" }
         switch sync.status {
         case .disconnected: return "laptopcomputer"
-        case .synced: return "checkmark.icloud"
         case .syncing: return "arrow.triangle.2.circlepath.icloud"
         case .offline: return "icloud.slash"
-        case .conflict: return "exclamationmark.triangle.fill"
         case .error: return "exclamationmark.icloud"
+        case .synced, .conflict:
+            return documentStateIcon
+        }
+    }
+
+    private var documentStateIcon: String {
+        switch docEntry?.state {
+        case .pendingUpload: return "icloud.and.arrow.up"
+        case .downloading: return "icloud.and.arrow.down"
+        case .cloudOnly: return "icloud"
+        case .conflict: return "exclamationmark.triangle.fill"
+        case .synced, nil: return "checkmark.icloud"
         }
     }
 
@@ -203,11 +229,11 @@ struct SyncStatusPill: View {
         if !sync.isConnected || isExternalFile { return .secondary }
         if docEntry?.state == .conflict { return .orange }
         switch sync.status {
-        case .synced: return .secondary
         case .syncing: return .accentColor
-        case .offline, .conflict: return .orange
+        case .offline: return .orange
         case .error: return .red
-        case .disconnected: return .secondary
+        case .disconnected, .synced, .conflict:
+            return docEntry?.state == .downloading || docEntry?.state == .cloudOnly ? .blue : .secondary
         }
     }
 
@@ -249,6 +275,20 @@ struct SyncStatusPill: View {
                     if let err = sync.lastError {
                         Text(err).font(.caption).foregroundStyle(.red).lineLimit(3)
                     }
+                    let conflicts = sync.index.conflictEntries
+                    if !conflicts.isEmpty {
+                        Divider()
+                        SyncConflictsPopoverSection(
+                            conflicts: conflicts,
+                            onOpen: { entry in
+                                showPopover.value = false
+                                Task { await sync.openFromLibrary(entry) }
+                            },
+                            onDismiss: { entry in
+                                sync.clearConflict(for: entry.docID)
+                            }
+                        )
+                    }
                     Divider()
                     HStack {
                         Button("Sync Now") {
@@ -269,7 +309,39 @@ struct SyncStatusPill: View {
                 }
             }
             .padding(12)
-            .frame(width: 280)
+            .frame(width: 300)
+        }
+    }
+}
+
+private struct SyncConflictsPopoverSection: View {
+    let conflicts: [SyncEntry]
+    let onOpen: (SyncEntry) -> Void
+    let onDismiss: (SyncEntry) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+                Text("\(conflicts.count) Sync Conflict\(conflicts.count == 1 ? "" : "s")")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+            }
+            ForEach(conflicts) { entry in
+                HStack(spacing: 6) {
+                    Text(entry.title)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Button("Open") { onOpen(entry) }
+                        .controlSize(.mini)
+                    Button("Dismiss") { onDismiss(entry) }
+                        .controlSize(.mini)
+                }
+            }
         }
     }
 }
