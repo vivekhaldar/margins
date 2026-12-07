@@ -70,6 +70,8 @@ if [[ "$LINT_ONLY" == "false" ]]; then
     swift run MarginsSelfTest
     echo "==> [check] swift scripts/test-editor-semantic-zoom.swift"
     swift scripts/test-editor-semantic-zoom.swift
+    echo "==> [check] python3 scripts/test-update-restart.py"
+    python3 scripts/test-update-restart.py
   else
     echo "==> [check] skipping Swift build/tests on ${OS} (macOS required)"
   fi

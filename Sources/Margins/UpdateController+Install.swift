@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import MarginsCore
 
@@ -274,88 +273,15 @@ extension UpdateController {
         }
         let versionDir = Self.updatesCacheRoot.appendingPathComponent(release.version.description, isDirectory: true)
         do {
-            try Self.spawnSwapHelper(
-                pid: ProcessInfo.processInfo.processIdentifier,
+            try UpdateRestart.start(
                 targetAppURL: targetAppURL,
                 stagedAppURL: stagedAppURL,
                 cacheDir: versionDir,
                 errorMarkerURL: Self.swapErrorMarkerURL
             )
-            NSApp.terminate(nil)
         } catch {
             phase = .error(release: release, message: "Could not start update helper: \(error.localizedDescription)")
         }
-    }
-
-    private nonisolated static func spawnSwapHelper(
-        pid: Int32,
-        targetAppURL: URL,
-        stagedAppURL: URL,
-        cacheDir: URL,
-        errorMarkerURL: URL
-    ) throws {
-        let scriptURL = cacheDir.appendingPathComponent("apply-update.sh")
-        let script = """
-        #!/bin/bash
-        set -euo pipefail
-        OLD_PID="$1"
-        TARGET_APP="$2"
-        STAGED_APP="$3"
-        CACHE_DIR="$4"
-        ERROR_MARKER="$5"
-        BACKUP_APP="${TARGET_APP}.backup"
-
-        for _ in $(seq 1 1500); do
-            if ! kill -0 "$OLD_PID" 2>/dev/null; then
-                break
-            fi
-            sleep 0.2
-        done
-        if kill -0 "$OLD_PID" 2>/dev/null; then
-            exit 1
-        fi
-
-        relaunch_on_failure() {
-            local msg="$1"
-            printf '%s\n' "$msg" > "$ERROR_MARKER" 2>/dev/null || true
-            open "$TARGET_APP" 2>/dev/null || true
-            rm -rf "$CACHE_DIR" 2>/dev/null || true
-            exit 1
-        }
-
-        rm -rf "$BACKUP_APP" 2>/dev/null || true
-        if ! mv "$TARGET_APP" "$BACKUP_APP" 2>/dev/null; then
-            relaunch_on_failure "macOS prevented replacing Margins.app in place. Download the update from GitHub instead."
-        fi
-        if ! mv "$STAGED_APP" "$TARGET_APP" 2>/dev/null; then
-            rm -rf "$TARGET_APP" 2>/dev/null || true
-            mv "$BACKUP_APP" "$TARGET_APP" 2>/dev/null || true
-            relaunch_on_failure "Could not move the updated Margins.app into place. Download the update from GitHub instead."
-        fi
-        rm -f "$ERROR_MARKER" 2>/dev/null || true
-        open "$TARGET_APP"
-        rm -rf "$BACKUP_APP" "$CACHE_DIR"
-        """
-        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [
-            "-c",
-            "nohup \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" \"$6\" >/dev/null 2>&1 &",
-            "_",
-            scriptURL.path,
-            String(pid),
-            targetAppURL.path,
-            stagedAppURL.path,
-            cacheDir.path,
-            errorMarkerURL.path,
-        ]
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
     }
 
     private nonisolated static func runCommand(_ executable: String, _ arguments: [String]) throws {
