@@ -296,6 +296,7 @@ extension AppState {
         }
         await editor.setAnnotationRuns(doc.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
         lastRunsJSON = ""
+        reloadGuard.lastLoadedDocument = doc
         await syncConflictsToEditor()
     }
 
@@ -399,6 +400,7 @@ extension AppState {
             let encoded = try doc.encoded()
             fileWatcher?.markSelfWrite(encoded)
             try encoded.write(to: fileURL, options: .atomic)
+            reloadGuard.lastLoadedDocument = doc
             defaults.set(fileURL, forKey: "lastDocument")
             SyncController.shared.schedulePush(for: fileURL)
         } catch {

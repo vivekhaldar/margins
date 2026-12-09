@@ -7,6 +7,7 @@ public struct ExternalReloadGuard: Equatable, Sendable {
     public var lastEditorInputAt: Date?
     public var pendingExternalURL: URL?
     public var pendingExternalDocument: MarginsDocument?
+    public var lastLoadedDocument: MarginsDocument?
     public var recentInputWindow: TimeInterval
 
     public init(recentInputWindow: TimeInterval = 2.0) {
@@ -51,5 +52,6 @@ public struct ExternalReloadGuard: Equatable, Sendable {
         lastEditorInputAt = nil
         pendingExternalURL = nil
         pendingExternalDocument = nil
+        lastLoadedDocument = nil
     }
 }

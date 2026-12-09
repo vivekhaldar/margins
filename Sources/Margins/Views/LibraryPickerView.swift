@@ -349,6 +349,7 @@ private struct SyncConflictsPopoverSection: View {
 
 /// Non-destructive banner shown when an external/remote file change arrived while the user was typing.
 struct ExternalChangeBanner: View {
+    let onMerge: () -> Void
     let onKeepLocal: () -> Void
     let onReload: () -> Void
 
@@ -360,6 +361,8 @@ struct ExternalChangeBanner: View {
                 .font(.callout)
                 .lineLimit(2)
             Spacer()
+            Button("Merge Changes", action: onMerge)
+                .controlSize(.small)
             Button("Keep Local", action: onKeepLocal)
                 .controlSize(.small)
             Button("Reload from Disk", action: onReload)

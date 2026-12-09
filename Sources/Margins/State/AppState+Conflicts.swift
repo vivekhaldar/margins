@@ -8,8 +8,15 @@ extension AppState {
 
     func syncConflictsToEditor(sidecar: ConflictSidecar? = nil) async {
         let resolvedSidecar = sidecar ?? SyncController.shared.conflictSidecar(for: doc.id)
-        let hunks = resolvedSidecar?.hunks ?? []
-        let timestamp = resolvedSidecar?.remoteModifiedAt?.formatted(date: .abbreviated, time: .shortened)
+        let hunks = resolvedSidecar?.hunks ?? externalConflictHunks
+        let timestamp: String?
+        if let sidecarDate = resolvedSidecar?.remoteModifiedAt {
+            timestamp = sidecarDate.formatted(date: .abbreviated, time: .shortened)
+        } else if !externalConflictHunks.isEmpty {
+            timestamp = "Disk"
+        } else {
+            timestamp = nil
+        }
         await editor.setConflicts(hunks, remoteTimestamp: timestamp, canMergeWithAgent: canMergeConflictWithAgent)
     }
 
@@ -45,15 +52,31 @@ extension AppState {
         let remainingRaw = body["remainingIds"] as? [String] ?? []
         let remainingIDs = Set(remainingRaw.compactMap(UUID.init(uuidString:)))
 
-        if remainingIDs.isEmpty {
-            let resolvedDoc = doc
-            let docID = doc.id
-            Task {
-                await SyncController.shared.completeConflictResolution(for: docID, resolvedDocument: resolvedDoc)
+        if SyncController.shared.conflictSidecar(for: doc.id) != nil {
+            if remainingIDs.isEmpty {
+                let resolvedDoc = doc
+                let docID = doc.id
+                Task {
+                    await SyncController.shared.completeConflictResolution(for: docID, resolvedDocument: resolvedDoc)
+                }
+            } else {
+                SyncController.shared.updateConflictHunks(for: doc.id, remainingIDs: remainingIDs)
+                scheduleSave()
             }
-        } else {
-            SyncController.shared.updateConflictHunks(for: doc.id, remainingIDs: remainingIDs)
-            scheduleSave()
+        } else if !externalConflictHunks.isEmpty {
+            externalConflictHunks.removeAll { !remainingIDs.contains($0.id) }
+            if externalConflictHunks.isEmpty {
+                doc.snapshot(
+                    html: doc.html,
+                    slug: "resolved external conflict",
+                    author: .you,
+                    detail: "Resolved external file conflict inline",
+                    annotations: doc.annotations
+                )
+                saveNow(includeEmpty: true)
+            } else {
+                scheduleSave()
+            }
         }
     }
 

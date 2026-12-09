@@ -301,6 +301,45 @@ func runDocumentMergerTests() {
             check(false, "conflicting merge e2e threw \(error)")
         }
 
+        // Phase 3: ExternalReloadGuard lastLoadedDocument + DocumentMerger reuse + clean Markdown export
+        do {
+            var guardState = ExternalReloadGuard()
+            var loaded = MarginsDocument()
+            loaded.html = "<h1>Notes</h1><p>First.</p><p>Second.</p>"
+            guardState.lastLoadedDocument = loaded
+            var localUnsaved = loaded
+            localUnsaved.html = "<h1>Notes</h1><p>First edited locally.</p><p>Second.</p>"
+            var diskUpdate = loaded
+            diskUpdate.html = "<h1>Notes</h1><p>First.</p><p>Second edited on disk.</p>"
+
+            let extMerge = DocumentMerger.merge(base: guardState.lastLoadedDocument, local: localUnsaved, remote: diskUpdate)
+            check(extMerge.conflicts.isEmpty, "external change auto-merges cleanly using lastLoadedDocument as base")
+            check(extMerge.mergedDocument.html == "<h1>Notes</h1><p>First edited locally.</p><p>Second edited on disk.</p>",
+                  "external merge combines local and disk edits")
+
+            // Orphaned annotation on a deleted block stays intact without dropping unrelated comments
+            var aLocal = loaded
+            aLocal.html = "<h1>Notes</h1><p>Second.</p>"
+            aLocal.annotations = DocumentAnnotations(fields: [
+                "comments": .array([.object(["id": .string("c-keep"), "quote": .string("Second.")])])
+            ])
+            var aRemote = loaded
+            aRemote.html = "<h1>Notes</h1><p>First.</p><p>Second.</p>"
+            aRemote.annotations = DocumentAnnotations(fields: [
+                "comments": .array([.object(["id": .string("c-orphan"), "quote": .string("First.")])])
+            ])
+            let aRes = DocumentMerger.merge(base: loaded, local: aLocal, remote: aRemote)
+            if case .array(let comments) = aRes.mergedDocument.annotations.fields["comments"] {
+                check(comments.count == 2, "orphaned and surviving comments both preserved during merge")
+            } else {
+                check(false, "expected comments array after merge")
+            }
+
+            // Markdown export never emits conflict-marker markup
+            let md = MarkdownExporter.markdown(fromHTML: extMerge.mergedDocument.html)
+            check(!md.contains("conflict-card") && !md.contains("<<<<<<<"), "exported Markdown has no conflict markup")
+        }
+
         sem.signal()
     }
     sem.wait()

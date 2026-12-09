@@ -89,6 +89,7 @@ struct ContentView: View {
             }
             if state.pendingExternalChangeURL != nil {
                 ExternalChangeBanner(
+                    onMerge: { state.mergePendingExternalChange() },
                     onKeepLocal: { state.keepLocalOverExternalChange() },
                     onReload: { state.applyPendingExternalChange() }
                 )
@@ -117,6 +118,17 @@ struct ContentView: View {
                         }
                     )
                 }
+            } else if !state.externalConflictHunks.isEmpty {
+                ConflictBanner(
+                    conflictCount: state.externalConflictHunks.count,
+                    conflictFilename: nil,
+                    onPrevious: { state.navigateConflict(delta: -1) },
+                    onNext: { state.navigateConflict(delta: 1) },
+                    onKeepAllMine: { state.resolveAllConflicts(keepMine: true) },
+                    onKeepAllRemote: { state.resolveAllConflicts(keepMine: false) },
+                    onOpenConflict: {},
+                    onDismiss: { state.externalConflictHunks = [] }
+                )
             }
             if let v = state.previewing {
                 PreviewBanner(version: v)

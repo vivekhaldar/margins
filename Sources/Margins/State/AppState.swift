@@ -134,6 +134,7 @@ final class AppState: ObservableObject {
     }
     var hasUnsavedLocalEdits: Bool { reloadGuard.hasUnsavedLocalEdits() }
     @Published private(set) var pendingExternalChangeURL: URL?
+    @Published var externalConflictHunks: [ConflictHunk] = []
     private var settingsObserver: NSObjectProtocol?
     private var projectFolderObserver: NSObjectProtocol?
     let projectFolderStore: ProjectFolderStore

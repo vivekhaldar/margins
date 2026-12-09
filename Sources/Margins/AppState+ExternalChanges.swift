@@ -45,12 +45,57 @@ extension AppState {
         Task { await flushAndSave(includeEmpty: true) }
     }
 
+    func mergePendingExternalChange() {
+        guard !busy else { return }
+        guard let url = reloadGuard.pendingExternalURL else { return }
+        let captured = reloadGuard.pendingExternalDocument
+        let baseDoc = reloadGuard.lastLoadedDocument
+        reloadGuard.clearPendingExternalChange()
+        guard url.standardizedFileURL == fileURL.standardizedFileURL else { return }
+
+        Task {
+            if editor.isReadyForSnapshot {
+                await editor.flushForSave()
+                if let snapshot = await editor.snapshot() {
+                    doc.html = doc.internalizeImages(snapshot.html)
+                    doc.annotations = snapshot.annotations
+                    mergeAnnotationRuns(snapshot.annotations)
+                }
+            }
+            var incoming: MarginsDocument? = captured
+            if incoming == nil {
+                incoming = try? readDocument(at: url).document
+            }
+            guard var remoteDoc = incoming else { return }
+            remoteDoc.pruneAssets()
+
+            let result = DocumentMerger.merge(base: baseDoc, local: doc, remote: remoteDoc)
+            var merged = result.mergedDocument
+            if result.conflicts.isEmpty {
+                merged.snapshot(
+                    html: merged.html,
+                    slug: "merged external change",
+                    author: .you,
+                    detail: "Auto-merged external disk update with local edits",
+                    annotations: merged.annotations
+                )
+                applyExternalDocument(merged, persistToDisk: true)
+            } else {
+                applyExternalDocument(merged, persistToDisk: false)
+                externalConflictHunks = result.conflicts
+                await syncConflictsToEditor()
+            }
+        }
+    }
+
     private func applyExternalDocument(_ incoming: MarginsDocument, persistToDisk: Bool) {
         cancelDocumentRuns()
         previewing = nil
         saveTask?.cancel()
         saveTask = nil
+        externalConflictHunks = []
         reloadGuard.resetForDocumentSwitch()
+        reloadGuard.lastLoadedDocument = incoming
         doc = incoming
         projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
         projectFolderRevision += 1
