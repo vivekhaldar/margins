@@ -132,6 +132,7 @@ Command-line equivalent: `swift run margins-cli edit copilot --tools research --
 5. [Roadmap](docs/05-roadmap.md).
 6. [Attribution and comments](docs/07-annotations.md): usage, storage rules, and verification.
 7. [Google Drive sync](docs/08-google-drive-sync.md): local-first sync, OAuth, conflict handling, and library picker.
+8. [iOS companion plan](docs/09-ios-copilot-cloud.md): iPad/iPhone app with Copilot Cloud over the GitHub REST API (planned).
 
 
 ## Contributing
