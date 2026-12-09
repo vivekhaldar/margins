@@ -63,8 +63,29 @@ public struct SyncBaseStore: Sendable {
         return try? dec.decode(ConflictSidecar.self, from: data)
     }
 
+    public func conflictRemoteBaseURL(for docID: UUID) -> URL {
+        conflictsDirectory.appendingPathComponent("\(docID.uuidString.lowercased()).remote-base.\(MarginsDocument.fileExtension)")
+    }
+
+    public func saveConflictRemoteBase(_ data: Data, for docID: UUID) {
+        do {
+            try FileManager.default.createDirectory(at: conflictsDirectory, withIntermediateDirectories: true)
+            try data.write(to: conflictRemoteBaseURL(for: docID), options: .atomic)
+        } catch {
+            // Non-fatal: resolution still pushes cleanly on success.
+        }
+    }
+
+    public func promoteConflictRemoteBase(for docID: UUID) {
+        let pendingURL = conflictRemoteBaseURL(for: docID)
+        guard let data = try? Data(contentsOf: pendingURL) else { return }
+        saveBase(data, for: docID)
+        try? FileManager.default.removeItem(at: pendingURL)
+    }
+
     public func removeConflict(for docID: UUID) {
         try? FileManager.default.removeItem(at: conflictURL(for: docID))
+        try? FileManager.default.removeItem(at: conflictRemoteBaseURL(for: docID))
     }
 
     public func removeAll() {

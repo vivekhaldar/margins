@@ -28,6 +28,7 @@ extension SyncEngine {
         Self.regenerateMarkdown(for: finalDoc, at: localURL)
 
         removeConflictCopyIfPresent(for: entry)
+        baseStore.promoteConflictRemoteBase(for: docID)
         baseStore.removeConflict(for: docID)
 
         entry.conflictFilename = nil
@@ -81,6 +82,7 @@ extension SyncEngine {
                 remoteID: remoteID,
                 remoteRev: remoteRev,
                 remoteModified: remoteModified,
+                remoteData: remoteData,
                 remoteDoc: remoteDoc,
                 remoteHash: remoteHash
             )
@@ -138,6 +140,7 @@ extension SyncEngine {
                                        remoteID: String?,
                                        remoteRev: String?,
                                        remoteModified: Date?,
+                                       remoteData: Data,
                                        remoteDoc: MarginsDocument,
                                        remoteHash: String) async throws {
         // Apply clean hunks to the canonical file while keeping local blocks for conflicting spans
@@ -162,6 +165,7 @@ extension SyncEngine {
             hunks: hunks
         )
         baseStore.saveConflict(sidecar)
+        baseStore.saveConflictRemoteBase(remoteData, for: entry.docID)
 
         var updated = entry
         if let remoteID { updated.driveFileId = remoteID }
@@ -204,6 +208,35 @@ extension SyncEngine {
         }
         Self.regenerateMarkdown(for: conflictDoc, at: conflictURL)
         return (conflictURL, updatingExisting)
+    }
+
+    /// Updates or creates the index entry for a local file and marks it `.pendingUpload`
+    /// unless it is in `.conflict` or already synced with the same content hash.
+    @discardableResult
+    func stageLocalEntryForPush(doc: MarginsDocument, url: URL, hash: String) -> SyncEntry? {
+        let filename = url.lastPathComponent
+        var entry = index.entry(for: doc.id) ?? SyncEntry(
+            docID: doc.id,
+            filename: filename,
+            title: doc.title,
+            modifiedAt: now(),
+            state: .pendingUpload
+        )
+        entry.filename = filename
+        entry.title = doc.title
+        entry.modifiedAt = now()
+        if entry.state == .conflict {
+            index.setEntry(entry)
+            persistIndex()
+            return nil
+        }
+        if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
+            return nil
+        }
+        entry.state = .pendingUpload
+        index.setEntry(entry)
+        persistIndex()
+        return entry
     }
 
     func removeConflictCopyIfPresent(for entry: SyncEntry) {

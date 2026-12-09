@@ -68,61 +68,25 @@ public enum HTMLBlockMerger {
             return fallbackWholeDocumentConflict(base: base, local: local, remote: remote)
         }
 
-        var mergedBlocks: [String] = []
         var conflicts: [ConflictHunk] = []
-        var basePos = 0
-        var li = 0
-        var ri = 0
-
-        while li < localEdits.count || ri < remoteEdits.count {
-            let lNext = li < localEdits.count ? localEdits[li] : nil
-            let rNext = ri < remoteEdits.count ? remoteEdits[ri] : nil
-
-            if let l = lNext, let r = rNext {
-                if WordLevelMerger.rangesOverlap(l.baseRange, r.baseRange) {
-                    let start = min(l.baseRange.lowerBound, r.baseRange.lowerBound)
-                    var end = max(l.baseRange.upperBound, r.baseRange.upperBound)
-                    var lEnd = li + 1
-                    var rEnd = ri + 1
-                    WordLevelMerger.expandOverlappingCluster(
-                        localEdits: localEdits, remoteEdits: remoteEdits,
-                        lEnd: &lEnd, rEnd: &rEnd, clusterEnd: &end
-                    )
-                    mergedBlocks.append(contentsOf: baseBlocks[basePos..<start])
-                    let bSlice = Array(baseBlocks[start..<end])
-                    let lSlice = WordLevelMerger.applyEdits(localEdits[li..<lEnd], to: baseBlocks, in: start..<end)
-                    let rSlice = WordLevelMerger.applyEdits(remoteEdits[ri..<rEnd], to: baseBlocks, in: start..<end)
-                    resolveOverlappingSlices(base: bSlice, local: lSlice, remote: rSlice,
-                                             mergedBlocks: &mergedBlocks, conflicts: &conflicts)
-                    basePos = end
-                    li = lEnd
-                    ri = rEnd
-                } else if l.baseRange.lowerBound < r.baseRange.lowerBound ||
-                            (l.baseRange.lowerBound == r.baseRange.lowerBound && l.baseRange.isEmpty) {
-                    mergedBlocks.append(contentsOf: baseBlocks[basePos..<l.baseRange.lowerBound])
-                    mergedBlocks.append(contentsOf: l.replacement)
-                    basePos = l.baseRange.upperBound
-                    li += 1
-                } else {
-                    mergedBlocks.append(contentsOf: baseBlocks[basePos..<r.baseRange.lowerBound])
-                    mergedBlocks.append(contentsOf: r.replacement)
-                    basePos = r.baseRange.upperBound
-                    ri += 1
+        guard let mergedBlocks = WordLevelMerger.mergeEditStreams(
+            base: baseBlocks,
+            localEdits: localEdits,
+            remoteEdits: remoteEdits,
+            resolveOverlap: { baseRange, lSlice, rSlice, offset in
+                let bSlice = Array(baseBlocks[baseRange])
+                var localOut: [String] = []
+                let beforeCount = conflicts.count
+                resolveOverlappingSlices(base: bSlice, local: lSlice, remote: rSlice,
+                                         mergedBlocks: &localOut, conflicts: &conflicts)
+                for idx in beforeCount..<conflicts.count {
+                    conflicts[idx].blockIndex += offset
                 }
-            } else if let l = lNext {
-                mergedBlocks.append(contentsOf: baseBlocks[basePos..<l.baseRange.lowerBound])
-                mergedBlocks.append(contentsOf: l.replacement)
-                basePos = l.baseRange.upperBound
-                li += 1
-            } else if let r = rNext {
-                mergedBlocks.append(contentsOf: baseBlocks[basePos..<r.baseRange.lowerBound])
-                mergedBlocks.append(contentsOf: r.replacement)
-                basePos = r.baseRange.upperBound
-                ri += 1
+                return localOut
             }
+        ) else {
+            return fallbackWholeDocumentConflict(base: base, local: local, remote: remote)
         }
-
-        mergedBlocks.append(contentsOf: baseBlocks[basePos..<baseBlocks.count])
         return HTMLMergeResult(html: mergedBlocks.joined(), conflicts: conflicts)
     }
 
@@ -268,18 +232,7 @@ public enum HTMLBlockMerger {
     }
 
     private static func unwrapList(_ html: String) -> (tag: String, openTag: String, inner: String)? {
-        let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("<"), let openEnd = trimmed.firstIndex(of: ">") else { return nil }
-        let openTag = String(trimmed[...openEnd])
-        let tagBody = trimmed[trimmed.index(after: trimmed.startIndex)..<openEnd]
-        let tag = tagBody.split(whereSeparator: { $0.isWhitespace || $0 == "/" }).first.map { String($0).lowercased() } ?? ""
-        guard tag == "ul" || tag == "ol" else { return nil }
-        let close = "</\(tag)>"
-        guard trimmed.lowercased().hasSuffix(close) else { return nil }
-        let innerStart = trimmed.index(after: openEnd)
-        let innerEnd = trimmed.index(trimmed.endIndex, offsetBy: -close.count)
-        guard innerStart <= innerEnd else { return nil }
-        return (tag, openTag, String(trimmed[innerStart..<innerEnd]))
+        WordLevelMerger.unwrapElement(html, allowedTags: ["ul", "ol"])
     }
 
     private static func fallbackWholeDocumentConflict(base: String?, local: String, remote: String) -> HTMLMergeResult {
@@ -324,27 +277,14 @@ public enum HTMLBlockMerger {
     }
 
     private static func parseTag(_ chars: [Character], from start: Int) -> (name: String, end: Int, selfClosing: Bool, closing: Bool)? {
-        guard start < chars.count, chars[start] == "<" else { return nil }
-        var i = start + 1
-        var quote: Character?
-        while i < chars.count {
-            let ch = chars[i]
-            if let q = quote {
-                if ch == q { quote = nil }
-            } else if ch == "\"" || ch == "'" {
-                quote = ch
-            } else if ch == ">" {
-                let raw = String(chars[(start + 1)..<i]).trimmingCharacters(in: .whitespacesAndNewlines)
-                let closing = raw.hasPrefix("/")
-                let selfClosing = raw.hasSuffix("/")
-                let stripped = raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                let name = stripped.split(whereSeparator: { $0.isWhitespace || $0 == "/" }).first.map { String($0).lowercased() } ?? ""
-                guard !name.isEmpty else { return nil }
-                return (name, i + 1, selfClosing, closing)
-            }
-            i += 1
-        }
-        return nil
+        guard let endIdx = WordLevelMerger.findTagEnd(chars, from: start) else { return nil }
+        let raw = String(chars[(start + 1)..<endIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let closing = raw.hasPrefix("/")
+        let selfClosing = raw.hasSuffix("/")
+        let stripped = raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let name = stripped.split(whereSeparator: { $0.isWhitespace || $0 == "/" }).first.map { String($0).lowercased() } ?? ""
+        guard !name.isEmpty else { return nil }
+        return (name, endIdx + 1, selfClosing, closing)
     }
 
     private static func startsWith(_ chars: [Character], at index: Int, prefix: String) -> Bool {

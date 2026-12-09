@@ -336,28 +336,9 @@ extension SyncEngine {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return }
         let doc = file.document
         let hash = Self.sha256Hex(file.data)
-        let filename = url.lastPathComponent
-        var entry = index.entry(for: doc.id) ?? SyncEntry(
-            docID: doc.id,
-            filename: filename,
-            title: doc.title,
-            modifiedAt: now(),
-            state: .pendingUpload
-        )
-        entry.filename = filename
-        entry.title = doc.title
-        entry.modifiedAt = now()
-        if entry.state == .conflict {
-            index.setEntry(entry)
-            persistIndex()
+        guard let entry = stageLocalEntryForPush(doc: doc, url: url, hash: hash) else {
             return
         }
-        if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
-            return
-        }
-        entry.state = .pendingUpload
-        index.setEntry(entry)
-        persistIndex()
         try await pushEntry(entry, folderID: folderID)
     }
 

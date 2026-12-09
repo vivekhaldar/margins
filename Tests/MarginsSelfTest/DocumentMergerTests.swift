@@ -202,14 +202,13 @@ func runDocumentMergerTests() {
             )
 
             var doc = MarginsDocument()
-            doc.snapshot(html: "<h1>Spec</h1><p>Paragraph one.</p><p>Paragraph two.</p>", slug: "init", author: .you, at: fixedDate)
+            let initialHTML = "<h1>Spec</h1><p>Paragraph one.</p><p>Paragraph two.</p>"
+            doc.snapshot(html: initialHTML, slug: "init", author: .you, at: fixedDate)
             let url = dir.appendingPathComponent("Spec.margins")
             try doc.encoded().write(to: url, options: .atomic)
-
             _ = await engine.syncAll()
             let driveID = await engine.currentIndex().entry(for: doc.id)!.driveFileId!
-            let baseCached = engine.baseStore.loadBase(for: doc.id)
-            check(baseCached?.html == doc.html, "base cache written after initial push")
+            check(engine.baseStore.loadBase(for: doc.id)?.html == initialHTML, "base cache written after initial push")
 
             // Mac B edits paragraph two remotely.
             var macB = doc

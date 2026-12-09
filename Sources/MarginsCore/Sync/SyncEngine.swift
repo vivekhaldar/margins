@@ -307,28 +307,9 @@ public actor SyncEngine {
         }
         let doc = file.document
         let hash = Self.sha256Hex(file.data)
-        let filename = standardized.lastPathComponent
-        var entry = index.entry(for: doc.id) ?? SyncEntry(
-            docID: doc.id,
-            filename: filename,
-            title: doc.title,
-            modifiedAt: now(),
-            state: .pendingUpload
-        )
-        entry.filename = filename
-        entry.title = doc.title
-        entry.modifiedAt = now()
-        if entry.state == .conflict {
-            index.setEntry(entry)
-            persistIndex()
+        guard let entry = stageLocalEntryForPush(doc: doc, url: standardized, hash: hash) else {
             return status
         }
-        if entry.lastSyncedContentHash == hash && entry.driveFileId != nil && entry.state == .synced {
-            return status
-        }
-        entry.state = .pendingUpload
-        index.setEntry(entry)
-        persistIndex()
 
         guard !isSyncing else {
             pendingFollowUpPushURLs.insert(standardized)

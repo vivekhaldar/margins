@@ -97,6 +97,12 @@
   function normalizedBlockText(html) {
     const tmp = document.createElement('div');
     tmp.innerHTML = html || '';
+    if (tmp.children.length > 0) {
+      return [...tmp.children]
+        .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+        .join(' ')
+        .trim();
+    }
     return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
   }
 

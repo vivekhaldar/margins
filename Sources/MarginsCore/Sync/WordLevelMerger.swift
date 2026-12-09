@@ -86,14 +86,14 @@ public enum WordLevelMerger {
         return edits
     }
 
-    /// Three-way merge of two token sequences against a common base.
-    /// Returns the merged sequence if all edits are disjoint or identical, or `nil` if any overlap conflicts.
-    public static func mergeTokens(_ base: [String], local: [String], remote: [String]) -> [String]? {
-        guard let localEdits = diffEdits(base: base, target: local),
-              let remoteEdits = diffEdits(base: base, target: remote) else {
-            return nil
-        }
-
+    /// Walks two sorted edit lists against `base`, invoking `resolveOverlap` when edits collide.
+    /// Returns `nil` if `resolveOverlap` returns `nil` (aborting merge).
+    static func mergeEditStreams(
+        base: [String],
+        localEdits: [EditRegion<String>],
+        remoteEdits: [EditRegion<String>],
+        resolveOverlap: (_ baseRange: Range<Int>, _ localSlice: [String], _ remoteSlice: [String], _ outputOffset: Int) -> [String]?
+    ) -> [String]? {
         var output: [String] = []
         var basePos = 0
         var li = 0
@@ -114,8 +114,10 @@ public enum WordLevelMerger {
                     output.append(contentsOf: base[basePos..<start])
                     let lSlice = applyEdits(localEdits[li..<lEnd], to: base, in: start..<end)
                     let rSlice = applyEdits(remoteEdits[ri..<rEnd], to: base, in: start..<end)
-                    guard lSlice == rSlice else { return nil }
-                    output.append(contentsOf: lSlice)
+                    guard let resolved = resolveOverlap(start..<end, lSlice, rSlice, output.count) else {
+                        return nil
+                    }
+                    output.append(contentsOf: resolved)
                     basePos = end
                     li = lEnd
                     ri = rEnd
@@ -145,6 +147,18 @@ public enum WordLevelMerger {
         }
         output.append(contentsOf: base[basePos..<base.count])
         return output
+    }
+
+    /// Three-way merge of two token sequences against a common base.
+    /// Returns the merged sequence if all edits are disjoint or identical, or `nil` if any overlap conflicts.
+    public static func mergeTokens(_ base: [String], local: [String], remote: [String]) -> [String]? {
+        guard let localEdits = diffEdits(base: base, target: local),
+              let remoteEdits = diffEdits(base: base, target: remote) else {
+            return nil
+        }
+        return mergeEditStreams(base: base, localEdits: localEdits, remoteEdits: remoteEdits) { _, lSlice, rSlice, _ in
+            lSlice == rSlice ? lSlice : nil
+        }
     }
 
     public static func rangesOverlap(_ a: Range<Int>, _ b: Range<Int>) -> Bool {
@@ -211,20 +225,7 @@ public enum WordLevelMerger {
         while i < chars.count {
             if chars[i] == "<" {
                 let start = i
-                i += 1
-                var quote: Character?
-                while i < chars.count {
-                    let ch = chars[i]
-                    if let q = quote {
-                        if ch == q { quote = nil }
-                    } else if ch == "\"" || ch == "'" {
-                        quote = ch
-                    } else if ch == ">" {
-                        i += 1
-                        break
-                    }
-                    i += 1
-                }
+                i = (findTagEnd(chars, from: start) ?? (chars.count - 1)) + 1
                 tokens.append(String(chars[start..<i]))
             } else if chars[i].isWhitespace {
                 let start = i
@@ -297,19 +298,42 @@ public enum WordLevelMerger {
     private static let proseTags: Set<String> = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li"]
     private static let voidInlineTags: Set<String> = ["br", "img", "wbr", "input"]
 
-    private static func unwrapProseBlock(_ html: String) -> (tag: String, openTag: String, inner: String)? {
+    /// Finds the index of the closing `>` for an HTML tag starting at `start`, respecting quoted attributes.
+    static func findTagEnd(_ chars: [Character], from start: Int) -> Int? {
+        guard start < chars.count, chars[start] == "<" else { return nil }
+        var i = start + 1
+        var quote: Character?
+        while i < chars.count {
+            let ch = chars[i]
+            if let q = quote {
+                if ch == q { quote = nil }
+            } else if ch == "\"" || ch == "'" {
+                quote = ch
+            } else if ch == ">" {
+                return i
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    static func unwrapElement(_ html: String, allowedTags: Set<String>) -> (tag: String, openTag: String, inner: String)? {
         let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("<"), let openEnd = trimmed.firstIndex(of: ">") else { return nil }
         let openTag = String(trimmed[...openEnd])
         let tagBody = trimmed[trimmed.index(after: trimmed.startIndex)..<openEnd]
         let tagName = tagBody.split(whereSeparator: { $0.isWhitespace || $0 == "/" }).first.map { String($0).lowercased() } ?? ""
-        guard proseTags.contains(tagName) else { return nil }
+        guard allowedTags.contains(tagName) else { return nil }
         let closeTag = "</\(tagName)>"
         guard trimmed.lowercased().hasSuffix(closeTag) else { return nil }
         let innerStart = trimmed.index(after: openEnd)
         let innerEnd = trimmed.index(trimmed.endIndex, offsetBy: -closeTag.count)
         guard innerStart <= innerEnd else { return nil }
         return (tagName, openTag, String(trimmed[innerStart..<innerEnd]))
+    }
+
+    private static func unwrapProseBlock(_ html: String) -> (tag: String, openTag: String, inner: String)? {
+        unwrapElement(html, allowedTags: proseTags)
     }
 
     private static func hasBalancedInlineTags(_ tokens: [String]) -> Bool {
