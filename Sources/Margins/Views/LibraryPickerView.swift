@@ -182,6 +182,7 @@ struct SyncStatusPill: View {
     private var pillLabel: String {
         if !sync.isConnected || isExternalFile { return "Local" }
         if docEntry?.state == .conflict { return "Conflict" }
+        if let merged = sync.recentAutoMergeMessage { return merged }
         switch sync.status {
         case .disconnected: return "Local"
         case .syncing: return "Syncing…"
@@ -370,24 +371,57 @@ struct ExternalChangeBanner: View {
     }
 }
 
-/// Banner shown at the top of a document window when conflict resolution saved a remote conflict copy.
+/// Banner shown at the top of a document window when unresolved sync conflicts exist.
 struct ConflictBanner: View {
-    let conflictFilename: String
+    let conflictCount: Int
+    let conflictFilename: String?
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+    let onKeepAllMine: () -> Void
+    let onKeepAllRemote: () -> Void
     let onOpenConflict: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("Sync conflict: your local document was kept and the remote version was saved to “\(conflictFilename)”.")
-                .font(.callout)
-                .lineLimit(2)
-            Spacer()
-            Button("Open Conflict Copy", action: onOpenConflict)
+            if conflictCount > 0 {
+                Text("\(conflictCount) conflicting section\(conflictCount == 1 ? "" : "s") with Drive")
+                    .font(.callout)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                Spacer()
+                Button(action: onPrevious) {
+                    Image(systemName: "chevron.up")
+                }
                 .controlSize(.small)
-            Button("Dismiss", action: onDismiss)
+                .help("Previous conflict")
+                Button(action: onNext) {
+                    Image(systemName: "chevron.down")
+                }
                 .controlSize(.small)
+                .help("Next conflict")
+                Button("Keep All Mine", action: onKeepAllMine)
+                    .controlSize(.small)
+                Button("Keep All Remote", action: onKeepAllRemote)
+                    .controlSize(.small)
+                if conflictFilename != nil {
+                    Button("Open Raw Conflict Copy", action: onOpenConflict)
+                        .controlSize(.small)
+                }
+            } else {
+                Text("Sync conflict: your local document was kept and the remote version was saved to “\(conflictFilename ?? "Conflict Copy")”.")
+                    .font(.callout)
+                    .lineLimit(2)
+                Spacer()
+                if conflictFilename != nil {
+                    Button("Open Conflict Copy", action: onOpenConflict)
+                        .controlSize(.small)
+                }
+                Button("Dismiss", action: onDismiss)
+                    .controlSize(.small)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

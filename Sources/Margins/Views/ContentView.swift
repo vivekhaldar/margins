@@ -94,18 +94,29 @@ struct ContentView: View {
                 )
             }
             if let entry = sync.entry(for: state.doc.id),
-               entry.state == .conflict,
-               let conflictName = entry.conflictFilename {
-                ConflictBanner(
-                    conflictFilename: conflictName,
-                    onOpenConflict: {
-                        let url = AppState.documentsFolder.appendingPathComponent(conflictName)
-                        DocumentWindows.shared.open(url)
-                    },
-                    onDismiss: {
-                        sync.clearConflict(for: state.doc.id)
-                    }
-                )
+               entry.state == .conflict {
+                let sidecar = sync.conflictSidecar(for: state.doc.id)
+                let hunks = sidecar?.hunks ?? []
+                let conflictName = entry.conflictFilename ?? sidecar?.conflictFilename
+                if !hunks.isEmpty || conflictName != nil {
+                    ConflictBanner(
+                        conflictCount: hunks.count,
+                        conflictFilename: conflictName,
+                        onPrevious: { state.navigateConflict(delta: -1) },
+                        onNext: { state.navigateConflict(delta: 1) },
+                        onKeepAllMine: { state.resolveAllConflicts(keepMine: true) },
+                        onKeepAllRemote: { state.resolveAllConflicts(keepMine: false) },
+                        onOpenConflict: {
+                            if let conflictName {
+                                let url = AppState.documentsFolder.appendingPathComponent(conflictName)
+                                DocumentWindows.shared.open(url)
+                            }
+                        },
+                        onDismiss: {
+                            sync.clearConflict(for: state.doc.id)
+                        }
+                    )
+                }
             }
             if let v = state.previewing {
                 PreviewBanner(version: v)

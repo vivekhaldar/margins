@@ -216,6 +216,24 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         _ = try? await call("window.margins.setZenMode(options)", ["options": options])
     }
     func setThreads(_ list: [[String: Any]]) async { _ = try? await call("window.margins.setThreads(list)", ["list": list]) }
+    func setConflicts(_ hunks: [ConflictHunk], remoteTimestamp: String?, canMergeWithAgent: Bool) async {
+        var payload = Self.jsonObject(hunks) as? [[String: Any]] ?? []
+        for idx in payload.indices {
+            if let id = payload[idx]["id"] as? String {
+                payload[idx]["id"] = id.lowercased()
+            }
+        }
+        _ = try? await call(
+            "window.margins.setConflicts(hunks, ts, canAgent)",
+            ["hunks": payload, "ts": remoteTimestamp.map { $0 as Any } ?? NSNull(), "canAgent": canMergeWithAgent]
+        )
+    }
+    func navigateConflict(delta: Int) async {
+        _ = try? await call("window.margins.navigateConflict(delta)", ["delta": delta])
+    }
+    func resolveAllConflicts(choice: String) async {
+        _ = try? await call("window.margins.resolveAllConflicts(choice)", ["choice": choice])
+    }
     func setAnnotationRuns(_ runs: [AnnotationRun], availableIntentIDs: Set<UUID>? = nil) async {
         var payload = Self.jsonObject(runs) as? [[String: Any]] ?? []
         for index in payload.indices {

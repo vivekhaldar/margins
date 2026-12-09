@@ -11,6 +11,7 @@ extension AppState {
            session.lowercased() != documentSessionID.uuidString.lowercased() { return }
         if handleZenMessage(type, body) { return }
         if handleSemanticZoomMessage(type, body) { return }
+        if handleConflictMessage(type, body) { return }
         switch type {
         case "ready":
             lastThreadsJSON = ""
@@ -295,6 +296,7 @@ extension AppState {
         }
         await editor.setAnnotationRuns(doc.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
         lastRunsJSON = ""
+        await syncConflictsToEditor()
     }
 
     /// Drain author edits, review timers, and local comments as one HTML/metadata pair.

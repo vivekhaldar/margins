@@ -216,6 +216,12 @@ final class DocumentWindows {
         }
     }
 
+    func syncConflictsUpdated(for docID: UUID, sidecar: ConflictSidecar?) {
+        for state in states.values where state.doc.id == docID {
+            Task { await state.syncConflictsToEditor(sidecar: sidecar) }
+        }
+    }
+
     func close(_ window: NSWindow) {
         let id = ObjectIdentifier(window)
         guard let state = states.removeValue(forKey: id) else { return }

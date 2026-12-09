@@ -376,6 +376,7 @@
     refresh: () => { trackedDiff?.refresh(); threads.buildOutline(); threads.drawMarks(); },
     restore: () => { normalize(); emitPending(); },
   });
+  const conflicts = window.MarginsConflicts?.create({ doc, post, sanitize, blocksFrom, normalize, currentHTML, getAnnotations: () => annotations });
   const {preview, endPreview} = previewState;
 
   // ---------- API for Swift ----------
@@ -481,6 +482,7 @@
     openThread: (id) => threads.openThreadId(id),
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
+  Object.assign(window.margins, conflicts?.api);
 
   normalize();
   if (window.MarginsAnnotationEngine) {

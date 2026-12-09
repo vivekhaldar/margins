@@ -42,6 +42,8 @@ final class SyncController: ObservableObject {
     @Published private(set) var isConnected: Bool = false
     @Published private(set) var status: SyncStatus = .disconnected
     @Published private(set) var index: SyncIndex
+    @Published private(set) var conflictSidecars: [UUID: ConflictSidecar] = [:]
+    @Published private(set) var recentAutoMergeMessage: String?
     @Published var lastError: String?
     @Published var isSigningIn = false
     @Published var showOnboarding = false
@@ -52,6 +54,7 @@ final class SyncController: ObservableObject {
     private let backend: GoogleDriveBackend
     private let engine: SyncEngine
     private var pollTask: Task<Void, Never>?
+    private var autoMergeBannerTask: Task<Void, Never>?
     private var pushTasks: [URL: Task<Void, Never>] = [:]
     private var activeObserver: NSObjectProtocol?
     private var activeLoopback: LoopbackOAuthServer?
@@ -91,6 +94,11 @@ final class SyncController: ObservableObject {
         self.isConnected = connected
         self.status = connected ? .synced(index.lastSyncedAt) : .disconnected
         self.showOnboarding = !connected && !defaults.bool(forKey: Self.onboardingDismissedKey)
+        for entry in index.entries.values where entry.state == .conflict {
+            if let sidecar = engine.baseStore.loadConflict(for: entry.docID) {
+                self.conflictSidecars[entry.docID] = sidecar
+            }
+        }
 
         Task { [weak self] in
             guard let self else { return }
@@ -259,7 +267,33 @@ final class SyncController: ObservableObject {
     }
 
     func clearConflict(for docID: UUID) {
+        conflictSidecars.removeValue(forKey: docID)
         Task { await engine.clearConflict(for: docID) }
+    }
+
+    func conflictSidecar(for docID: UUID) -> ConflictSidecar? {
+        conflictSidecars[docID] ?? engine.baseStore.loadConflict(for: docID)
+    }
+
+    func updateConflictHunks(for docID: UUID, remainingIDs: Set<UUID>) {
+        guard var sidecar = conflictSidecar(for: docID) else { return }
+        sidecar.hunks = sidecar.hunks.filter { remainingIDs.contains($0.id) }
+        if sidecar.hunks.isEmpty {
+            conflictSidecars.removeValue(forKey: docID)
+            engine.baseStore.removeConflict(for: docID)
+        } else {
+            conflictSidecars[docID] = sidecar
+            engine.baseStore.saveConflict(sidecar)
+        }
+    }
+
+    func completeConflictResolution(for docID: UUID, resolvedDocument: MarginsDocument) async {
+        conflictSidecars.removeValue(forKey: docID)
+        do {
+            _ = try await engine.completeConflictResolution(for: docID, resolvedDocument: resolvedDocument)
+        } catch {
+            lastError = "Couldn't complete conflict resolution: \(error.localizedDescription)"
+        }
     }
 
     func moveToSyncedLibrary(state: AppState) {
@@ -321,9 +355,23 @@ final class SyncController: ObservableObject {
         case .documentPulled(_, let url):
             DocumentWindows.shared.reloadOpenWindowIfNeeded(at: url)
         case .documentAutoMerged:
+            recentAutoMergeMessage = "Merged changes from Drive"
+            autoMergeBannerTask?.cancel()
+            autoMergeBannerTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.recentAutoMergeMessage = nil
+            }
+        case .conflictCreated:
             break
-        case .conflictCreated, .conflictsUpdated:
-            break
+        case .conflictsUpdated(let docID, let hunks):
+            if hunks.isEmpty {
+                conflictSidecars.removeValue(forKey: docID)
+                DocumentWindows.shared.syncConflictsUpdated(for: docID, sidecar: nil)
+            } else if let sidecar = engine.baseStore.loadConflict(for: docID) {
+                conflictSidecars[docID] = sidecar
+                DocumentWindows.shared.syncConflictsUpdated(for: docID, sidecar: sidecar)
+            }
         }
     }
 

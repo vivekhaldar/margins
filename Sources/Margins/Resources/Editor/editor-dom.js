@@ -109,19 +109,19 @@
           }
         });
         moved = true;
-      } else if (n.nodeType === 1 && n.tagName === 'DIV' && !isChg(n)) {
+      } else if (n.nodeType === 1 && n.tagName === 'DIV' && !isChg(n) && !n.classList.contains('conflict-card')) {
         const p = document.createElement('p'); p.append(...n.childNodes); if (n.dataset.bid) p.dataset.bid = n.dataset.bid; n.replaceWith(p);
         points.forEach(point => { if (point.node === n) point.node = p; });
         moved = true;
       }
     });
-    if (!doc.textContent.trim() && !doc.querySelector('img,hr,table,.chg')) {
+    if (!doc.textContent.trim() && !doc.querySelector('img,hr,table,.chg,.conflict-card')) {
       doc.querySelectorAll(':scope > br').forEach(remove);
     }
     if (moved && points.length) selection.setBaseAndExtent(points[0].node, points[0].offset, points[1].node, points[1].offset);
     const seen = new Set();
     tops().forEach((el) => {
-      if (el.tagName === 'BR') return;
+      if (el.tagName === 'BR' || el.classList.contains('conflict-card')) return;
       let b = el.dataset.bid;
       if (!b || seen.has(b)) { b = newBid(); el.dataset.bid = b; }
       seen.add(b);
@@ -139,6 +139,12 @@
     if (getPreviewState()?.savedHTML() != null) return getPreviewState()?.savedHTML();
     const c = doc.cloneNode(true);
     window.MarginsTrackedDiff?.strip(c);
+    c.querySelectorAll('.conflict-card').forEach((x) => x.remove());
+    c.querySelectorAll('.conflict-hidden').forEach((x) => {
+      x.classList.remove('conflict-hidden');
+      x.removeAttribute('data-conflict-id');
+      if (!x.className) x.removeAttribute('class');
+    });
     c.querySelectorAll('.sel,.cur,.peek,.flash,.refining,.paragraph-working').forEach((x) => {
       x.classList.remove('sel', 'cur', 'peek', 'flash', 'refining', 'paragraph-working');
       if (!x.className) x.removeAttribute('class');

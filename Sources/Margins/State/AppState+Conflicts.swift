@@ -1,0 +1,88 @@
+import Foundation
+import MarginsCore
+
+extension AppState {
+    var canMergeConflictWithAgent: Bool {
+        activeProvider != nil && !busy
+    }
+
+    func syncConflictsToEditor(sidecar: ConflictSidecar? = nil) async {
+        let resolvedSidecar = sidecar ?? SyncController.shared.conflictSidecar(for: doc.id)
+        let hunks = resolvedSidecar?.hunks ?? []
+        let timestamp = resolvedSidecar?.remoteModifiedAt?.formatted(date: .abbreviated, time: .shortened)
+        await editor.setConflicts(hunks, remoteTimestamp: timestamp, canMergeWithAgent: canMergeConflictWithAgent)
+    }
+
+    func navigateConflict(delta: Int) {
+        Task { await editor.navigateConflict(delta: delta) }
+    }
+
+    func resolveAllConflicts(keepMine: Bool) {
+        Task { await editor.resolveAllConflicts(choice: keepMine ? "mine" : "remote") }
+    }
+
+    func handleConflictMessage(_ type: String, _ body: [String: Any]) -> Bool {
+        switch type {
+        case "conflictResolved":
+            handleConflictResolvedMessage(body)
+            return true
+        case "mergeConflictWithAgent":
+            handleMergeConflictWithAgentMessage(body)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func handleConflictResolvedMessage(_ body: [String: Any]) {
+        guard previewing == nil else { return }
+        if let html = body["html"] as? String {
+            doc.html = doc.internalizeImages(html)
+        }
+        if let annotations = captureAnnotations(in: body) {
+            doc.annotations = annotations
+        }
+        let remainingRaw = body["remainingIds"] as? [String] ?? []
+        let remainingIDs = Set(remainingRaw.compactMap(UUID.init(uuidString:)))
+
+        if remainingIDs.isEmpty {
+            let resolvedDoc = doc
+            let docID = doc.id
+            Task {
+                await SyncController.shared.completeConflictResolution(for: docID, resolvedDocument: resolvedDoc)
+            }
+        } else {
+            SyncController.shared.updateConflictHunks(for: doc.id, remainingIDs: remainingIDs)
+            scheduleSave()
+        }
+    }
+
+    private func handleMergeConflictWithAgentMessage(_ body: [String: Any]) {
+        guard canMergeConflictWithAgent else {
+            lastError = "Configure a model provider in Settings to merge conflicts with an agent."
+            return
+        }
+        let conflictID = (body["conflictId"] as? String) ?? ""
+        let blockID = (body["blockId"] as? String) ?? ""
+        let hunkDict = body["hunk"] as? [String: Any] ?? [:]
+        let baseHTML = hunkDict["baseHTML"] as? String ?? "(none)"
+        let localHTML = hunkDict["localHTML"] as? String ?? "(deleted)"
+        let remoteHTML = hunkDict["remoteHTML"] as? String ?? "(deleted)"
+
+        let targetHint = blockID.isEmpty ? "the conflicting block" : "block [\(blockID)]"
+        let prompt = """
+        Synthesize the two conflicting edits to \(targetHint) into a single coherent block that preserves both authors' intent.
+        Base version: \(baseHTML)
+        Local version (this Mac): \(localHTML)
+        Remote version (Drive): \(remoteHTML)
+        Replace only \(targetHint) with the synthesized result.
+        """
+
+        Task {
+            if !conflictID.isEmpty {
+                _ = try? await editor.call("window.margins.resolveConflict(id, action)", ["id": conflictID, "action": "mine"])
+            }
+            submit(prompt)
+        }
+    }
+}
