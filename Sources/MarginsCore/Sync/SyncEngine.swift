@@ -26,7 +26,9 @@ public enum SyncEvent: Sendable {
     case statusChanged(SyncStatus)
     case indexUpdated(SyncIndex)
     case documentPulled(docID: UUID, url: URL)
+    case documentAutoMerged(docID: UUID, url: URL)
     case conflictCreated(docID: UUID, localURL: URL, conflictURL: URL)
+    case conflictsUpdated(docID: UUID, hunks: [ConflictHunk])
 }
 
 /// Local-first background sync engine coordinating `~/Documents/Margins/*.margins`,
@@ -35,6 +37,7 @@ public actor SyncEngine {
     let backend: SyncBackend
     public let documentsFolder: URL
     public let indexURL: URL
+    public nonisolated let baseStore: SyncBaseStore
     let hostName: String
     let now: @Sendable () -> Date
     var onEvent: (@Sendable (SyncEvent) -> Void)?
@@ -56,6 +59,7 @@ public actor SyncEngine {
         self.backend = backend
         self.documentsFolder = documentsFolder.standardizedFileURL
         self.indexURL = indexURL.standardizedFileURL
+        self.baseStore = SyncBaseStore(rootDirectory: self.indexURL.deletingLastPathComponent())
         self.hostName = hostName
         self.now = now
         self.onEvent = onEvent
@@ -384,6 +388,7 @@ public actor SyncEngine {
         entry.modifiedAt = now()
         entry.state = .synced
         index.setEntry(entry)
+        baseStore.saveBase(data, for: docID)
         persistIndex()
         onEvent?(.documentPulled(docID: docID, url: targetURL))
         return targetURL
@@ -395,14 +400,17 @@ public actor SyncEngine {
         let localHash = (try? Data(contentsOf: localURL)).map(Self.sha256Hex)
         entry.state = (localHash != nil && localHash != entry.lastSyncedContentHash) ? .pendingUpload : .synced
         entry.conflictFilename = nil
+        baseStore.removeConflict(for: docID)
         index.setEntry(entry)
         persistIndex()
+        onEvent?(.conflictsUpdated(docID: docID, hunks: []))
         updateStatus(computeSettledStatus())
     }
 
     public func resetSyncState() {
         index = SyncIndex()
         try? FileManager.default.removeItem(at: indexURL)
+        baseStore.removeAll()
         updateStatus(.disconnected)
         onEvent?(.indexUpdated(index))
     }

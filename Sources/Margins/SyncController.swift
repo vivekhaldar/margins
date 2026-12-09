@@ -320,7 +320,9 @@ final class SyncController: ObservableObject {
             index = newIndex
         case .documentPulled(_, let url):
             DocumentWindows.shared.reloadOpenWindowIfNeeded(at: url)
-        case .conflictCreated:
+        case .documentAutoMerged:
+            break
+        case .conflictCreated, .conflictsUpdated:
             break
         }
     }

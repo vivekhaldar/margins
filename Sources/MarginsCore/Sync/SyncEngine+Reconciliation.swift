@@ -130,15 +130,16 @@ extension SyncEngine {
         let localHash = localData.map(Self.sha256Hex)
 
         if localHash == remoteHash {
-            markEntrySyncedFromRemote(&entry, remote: remote, remoteDoc: remoteDoc, remoteHash: remoteHash)
+            markEntrySyncedFromRemote(&entry, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
             return true
         }
 
-        let hasUnsyncedLocalEdits = localData != nil && localHash != entry.lastSyncedContentHash
-        if hasUnsyncedLocalEdits {
-            try applyConflict(
+        let hasUnsyncedLocalEdits = localData != nil && (localHash != entry.lastSyncedContentHash || entry.state == .conflict)
+        if hasUnsyncedLocalEdits, let localData, let localDoc = try? MarginsDocument.decode(localData) {
+            try await mergeDivergence(
                 entry: entry,
                 localURL: localURL,
+                localDoc: localDoc,
                 conflictTitle: entry.title,
                 remoteID: remote.id,
                 remoteRev: remote.headRevisionId,
@@ -170,13 +171,14 @@ extension SyncEngine {
         let targetURL = entry.localURL(in: documentsFolder)
         try remoteData.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: remoteDoc, at: targetURL)
-        markEntrySyncedFromRemote(&entry, remote: remote, remoteDoc: remoteDoc, remoteHash: remoteHash)
+        markEntrySyncedFromRemote(&entry, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
         onEvent?(.documentPulled(docID: entry.docID, url: targetURL))
         return true
     }
 
     private func markEntrySyncedFromRemote(_ entry: inout SyncEntry,
                                            remote: RemoteFile,
+                                           remoteData: Data,
                                            remoteDoc: MarginsDocument,
                                            remoteHash: String) {
         entry.driveFileId = remote.id
@@ -185,6 +187,9 @@ extension SyncEngine {
         entry.title = remoteDoc.title
         entry.modifiedAt = remote.modifiedTime ?? now()
         entry.state = .synced
+        entry.conflictFilename = nil
+        baseStore.removeConflict(for: entry.docID)
+        baseStore.saveBase(remoteData, for: entry.docID)
         index.setEntry(entry)
     }
 
@@ -215,13 +220,14 @@ extension SyncEngine {
             await willWriteLocalFile?(localURL, latestLocalData)
         }
         if latestLocalHash == remoteHash {
-            markEntrySyncedFromRemote(&entry, remote: remote, remoteDoc: remoteDoc, remoteHash: remoteHash)
+            markEntrySyncedFromRemote(&entry, remote: remote, remoteData: remoteData, remoteDoc: remoteDoc, remoteHash: remoteHash)
             return false
         }
-        if latestLocalData != nil {
-            try applyConflict(
+        if let latestLocalData, let localDoc = try? MarginsDocument.decode(latestLocalData) {
+            try await mergeDivergence(
                 entry: entry,
                 localURL: localURL,
+                localDoc: localDoc,
                 conflictTitle: entry.title,
                 remoteID: remote.id,
                 remoteRev: remote.headRevisionId,
@@ -245,6 +251,7 @@ extension SyncEngine {
         await willWriteLocalFile?(targetURL, remoteData)
         try remoteData.write(to: targetURL, options: .atomic)
         Self.regenerateMarkdown(for: remoteDoc, at: targetURL)
+        baseStore.saveBase(remoteData, for: docID)
         let entry = SyncEntry(
             docID: docID,
             driveFileId: remote.id,
@@ -257,54 +264,6 @@ extension SyncEngine {
         )
         index.setEntry(entry)
         onEvent?(.documentPulled(docID: docID, url: targetURL))
-    }
-
-    private func applyConflict(entry: SyncEntry,
-                               localURL: URL,
-                               conflictTitle: String,
-                               remoteID: String?,
-                               remoteRev: String?,
-                               remoteModified: Date?,
-                               remoteData: Data,
-                               remoteDoc: MarginsDocument,
-                               remoteHash: String) throws {
-        // Keep the local document in place and save the remote version as a distinct conflict copy
-        // with a fresh doc ID so scanLibrary and future pushes never alias it to the original entry.
-        // If already in .conflict with an existing conflict copy on disk, update that copy in place
-        // rather than proliferating a new document for every subsequent remote revision.
-        var conflictDoc = remoteDoc
-        let conflictURL: URL
-        let updatingExisting: Bool
-        if entry.state == .conflict,
-           let existingName = entry.conflictFilename,
-           case let existingURL = documentsFolder.appendingPathComponent(existingName),
-           let existingData = try? Data(contentsOf: existingURL),
-           let existingDoc = try? MarginsDocument.decode(existingData),
-           existingDoc.id != entry.docID {
-            conflictDoc.id = existingDoc.id
-            let conflictData = try conflictDoc.encoded()
-            try conflictData.write(to: existingURL, options: .atomic)
-            conflictURL = existingURL
-            updatingExisting = true
-        } else {
-            conflictDoc.id = UUID()
-            let conflictData = try conflictDoc.encoded()
-            conflictURL = try writeConflictCopy(data: conflictData, title: conflictTitle)
-            updatingExisting = false
-        }
-        Self.regenerateMarkdown(for: conflictDoc, at: conflictURL)
-
-        var updated = entry
-        if let remoteID { updated.driveFileId = remoteID }
-        updated.lastSyncedRevision = remoteRev
-        updated.lastSyncedContentHash = remoteHash
-        updated.modifiedAt = remoteModified ?? now()
-        updated.state = .conflict
-        updated.conflictFilename = conflictURL.lastPathComponent
-        index.setEntry(updated)
-        if !updatingExisting {
-            onEvent?(.conflictCreated(docID: entry.docID, localURL: localURL, conflictURL: conflictURL))
-        }
     }
 
     // MARK: - Push
@@ -344,6 +303,7 @@ extension SyncEngine {
             updated.title = localDoc.title
             updated.modifiedAt = uploaded.modifiedTime ?? now()
             updated.state = .synced
+            baseStore.saveBase(localData, for: entry.docID)
         } else {
             updated.state = .pendingUpload
             pendingFollowUpPushURLs.insert(localURL.standardizedFileURL)
@@ -424,9 +384,10 @@ extension SyncEngine {
         guard remoteHash != localHash else { return false }
 
         let remoteDoc = remote.document
-        try applyConflict(
+        try await mergeDivergence(
             entry: entry,
             localURL: localURL,
+            localDoc: localDoc,
             conflictTitle: localDoc.title,
             remoteID: nil,
             remoteRev: remoteRev,
