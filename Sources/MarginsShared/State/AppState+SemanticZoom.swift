@@ -1,8 +1,7 @@
-import AppKit
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     var canSemanticZoom: Bool { semanticZoomSourceWordCount >= 200 && !busy && lastLocalProvider != nil }
 
     func refreshSemanticZoomWordCount() {

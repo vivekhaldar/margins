@@ -1,9 +1,8 @@
-import AppKit
 import Foundation
 import MarginsCore
 import UniformTypeIdentifiers
 
-extension AppState {
+public extension AppState {
     // MARK: - Messages from the Editor
 
     func handle(_ type: String, _ body: [String: Any]) {
@@ -251,7 +250,7 @@ extension AppState {
                 self.previewing = nil
                 self.pending = PendingInfo()
                 self.defaults.set(url, forKey: "lastDocument")
-                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                PlatformRuntime.services.noteRecentDocument(url)
                 let installedSession = self.documentSessionID
                 Task { await self.loadEditorDocument(session: installedSession) }
                 if !incoming.versions.isEmpty { self.writeMarkdown() }
@@ -323,50 +322,13 @@ extension AppState {
         saveNow(includeEmpty: includeEmpty)
     }
 
-    func showOpenPanel() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.init(filenameExtension: MarginsDocument.fileExtension) ?? .json]
-        panel.directoryURL = Self.documentsFolder
-        if panel.runModal() == .OK, let url = panel.url { open(url) }
+    func exportableHTMLDocument() async -> String {
+        let blocks = (try? await editor.blocks().blocks) ?? []
+        let body = doc.inliningAssets(blocks.map(\.html).joined(separator: "\n"))
+        return "<!doctype html><meta charset=utf-8><title>\(doc.title)</title>\n<body style=\"max-width:720px;margin:40px auto;font:16px/1.6 -apple-system,sans-serif\">\n\(body)\n</body>"
     }
 
-    func showSavePanel() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.init(filenameExtension: MarginsDocument.fileExtension) ?? .json]
-        panel.directoryURL = fileURL.deletingLastPathComponent()
-        panel.nameFieldStringValue = fileURL.lastPathComponent
-        if panel.runModal() == .OK, let url = panel.url {
-            let session = documentSessionID
-            Task {
-                await flushAndSave()
-                guard documentSessionID == session else { return }
-                let old = fileURL
-                fileURL = url
-                saveNow()
-                if old != url, isUntitled(old) {
-                    try? FileManager.default.removeItem(at: old)
-                    try? FileManager.default.removeItem(at: old.deletingPathExtension().appendingPathExtension("md"))
-                }
-            }
-        }
-    }
-
-    func exportHTML() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.html]
-        panel.nameFieldStringValue = doc.title + ".html"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task {
-            let blocks = (try? await editor.blocks().blocks) ?? []
-            let body = doc.inliningAssets(blocks.map(\.html).joined(separator: "\n"))
-            let page = "<!doctype html><meta charset=utf-8><title>\(doc.title)</title>\n<body style=\"max-width:720px;margin:40px auto;font:16px/1.6 -apple-system,sans-serif\">\n\(body)\n</body>"
-            try? page.write(to: url, atomically: true, encoding: .utf8)
-        }
-    }
-
-    func revealInFinder() { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
-
-    private func isUntitled(_ url: URL) -> Bool {
+    func isUntitledURL(_ url: URL) -> Bool {
         url.deletingLastPathComponent().standardizedFileURL == Self.documentsFolder.standardizedFileURL
             && url.lastPathComponent.hasPrefix("Untitled")
     }
@@ -387,7 +349,7 @@ extension AppState {
         reloadGuard.hasPendingSave = false
         guard includeEmpty || !doc.versions.isEmpty || !doc.intents.isEmpty else { return }
         // Name untitled docs after their title once they have one.
-        if isUntitled(fileURL), doc.title != "Untitled" {
+        if isUntitledURL(fileURL), doc.title != "Untitled" {
             let safe = doc.title.replacingOccurrences(of: "[/:\\\\]", with: "-", options: .regularExpression).prefix(80)
             let newURL = Self.uniqueURL(named: String(safe))
             if FileManager.default.fileExists(atPath: fileURL.path) { try? FileManager.default.moveItem(at: fileURL, to: newURL) }
@@ -449,28 +411,10 @@ extension AppState {
         }
     }
 
-    func insertImageFromFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image, .svg]
-        panel.allowsMultipleSelection = true
-        guard panel.runModal() == .OK else { return }
-        Task {
-            for url in panel.urls {
-                guard let data = try? Data(contentsOf: url),
-                      let mime = Asset.mime(forExtension: url.pathExtension) ?? UTType(filenameExtension: url.pathExtension)?.preferredMIMEType,
-                      mime.hasPrefix("image/") else { continue }
-                let src = doc.addAsset(data, mime: mime)
-                await editor.insertImage(src: src, alt: url.deletingPathExtension().lastPathComponent)
-            }
-        }
+    func insertImage(data: Data, mime: String, alt: String = "") async {
+        let src = doc.addAsset(data, mime: mime)
+        await editor.insertImage(src: src, alt: alt)
     }
 
     func editLink() { Task { await editor.editLink() } }
-
-    func revealMarkdown() {
-        Task {
-            await flushAndSave()
-            NSWorkspace.shared.activateFileViewerSelecting([markdownURL])
-        }
-    }
 }

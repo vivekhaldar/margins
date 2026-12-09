@@ -1,7 +1,7 @@
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     // MARK: - Agent Lifecycle
 
     /// Fetch what agents can't reliably get themselves (YouTube transcripts), shown as steps on the card.
@@ -309,5 +309,51 @@ extension AppState {
 
     func label(_ c: ProviderConfig) -> String {
         c.model.isEmpty ? c.name : "\(c.name) · \(c.model)"
+    }
+
+    var isDocumentWindowFocused: Bool {
+        PlatformRuntime.services.isDocumentFocused(at: fileURL)
+    }
+
+    func prepareAgentNotifications() {
+        PlatformRuntime.services.prepareAgentNotifications()
+    }
+
+    func notifyAgentRunFinished(step: Int, run: AnnotationRun?, failed: Bool, cancelled: Bool) {
+        let intent = doc.intents.first { $0.kind == .instruction && $0.step == step }
+        let wasCancelled = cancelled || intent?.error == "Stopped." || (run?.notes.contains("Stopped.") ?? false)
+        let outcome: AgentNotificationOutcome
+        if failed {
+            let errorMessage = intent?.error ?? run?.notes.last ?? "The agent run failed."
+            outcome = .failed(error: errorMessage)
+        } else {
+            let hasEdits = intent?.status == .pending || run?.status == "pending"
+            let summary = !(run?.summary.isEmpty ?? true) ? (run?.summary ?? "") : (intent?.summary ?? "")
+            let slug = doc.versions.last?.slug ?? ""
+            let reply = intent?.reply ?? ""
+            outcome = .completed(hasEdits: hasEdits, summary: summary, slug: slug, reply: reply)
+        }
+        PlatformRuntime.services.notifyAgentOutcome(
+            documentURL: fileURL,
+            step: step,
+            intentID: intent?.id,
+            threadID: intent?.thread,
+            outcome: outcome,
+            wasCancelled: wasCancelled,
+            isDocumentFocused: isDocumentWindowFocused
+        )
+    }
+
+    func notifyAgentPermissionNeeded(step: Int, request: PermissionRequest) {
+        let intent = doc.intents.first { $0.kind == .instruction && $0.step == step }
+        PlatformRuntime.services.notifyAgentOutcome(
+            documentURL: fileURL,
+            step: step,
+            intentID: intent?.id,
+            threadID: intent?.thread,
+            outcome: .permissionNeeded(title: request.title, detail: request.detail),
+            wasCancelled: false,
+            isDocumentFocused: isDocumentWindowFocused
+        )
     }
 }

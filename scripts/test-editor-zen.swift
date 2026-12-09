@@ -91,7 +91,7 @@ final class Delegate: NSObject, WKNavigationDelegate {
 }
 let delegate = Delegate()
 webView.navigationDelegate = delegate
-let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Sources/Margins/Resources/Editor")
+let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Sources/MarginsShared/Resources/Editor")
 webView.loadFileURL(directory.appendingPathComponent("editor.html"), allowingReadAccessTo: directory)
 DispatchQueue.main.asyncAfter(deadline: .now() + 25) { print("FAIL: Timed out loading editor"); exit(1) }
 app.run()

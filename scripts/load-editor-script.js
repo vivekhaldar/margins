@@ -5,7 +5,7 @@ const path = require('node:path');
 
 module.exports = function loadEditorScript(filename) {
   const context = vm.createContext({});
-  const scriptPath = path.join(__dirname, '../Sources/Margins/Resources/Editor', filename);
+  const scriptPath = path.join(__dirname, '../Sources/MarginsShared/Resources/Editor', filename);
   vm.runInContext(fs.readFileSync(scriptPath, 'utf8'), context);
   return context;
 };

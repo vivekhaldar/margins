@@ -1,8 +1,7 @@
-import AppKit
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     // MARK: - Themes (#3)
 
     var activeTheme: MarginsTheme { ThemeStore.shared.theme(id: selectedThemeID) }
@@ -20,15 +19,9 @@ extension AppState {
         applyAppearance()
     }
 
-    /// Light/Dark overrides go through NSApp so every window, sheet, and the editor follow; System clears the override.
+    /// Light/Dark overrides go through PlatformRuntime so every window, sheet, and the editor follow; System clears the override.
     func applyAppearance() {
-        let appearance: NSAppearance?
-        switch appearanceMode {
-        case .system: appearance = nil
-        case .light: appearance = NSAppearance(named: .aqua)
-        case .dark: appearance = NSAppearance(named: .darkAqua)
-        }
-        if NSApplication.shared.appearance != appearance { NSApplication.shared.appearance = appearance }
+        PlatformRuntime.services.applyAppearance(appearanceMode)
     }
 
     func applyThemeToEditor() {

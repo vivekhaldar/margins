@@ -24,7 +24,7 @@ MAX_FUNCTION_LINES = 80
 LEGACY_FILE_LINE_LIMITS = {}
 
 LEGACY_FUNCTION_LINE_LIMITS = {
-    ("Sources/Margins/State/AppState+Files.swift", "handle"): 88,
+    ("Sources/MarginsShared/State/AppState+Files.swift", "handle"): 88,
     ("Sources/MarginsCore/PromptBuilder.swift", "system"): 96,
 }
 
@@ -63,7 +63,7 @@ def run_git(args: list[str]) -> list[str]:
 def is_checked_path(rel_path: str) -> bool:
     if rel_path.startswith("Sources/") and rel_path.endswith(".swift"):
         return True
-    if rel_path.startswith("Sources/Margins/Resources/Editor/") and rel_path.endswith(".js"):
+    if rel_path.startswith("Sources/MarginsShared/Resources/Editor/") and rel_path.endswith(".js"):
         return True
     return False
 
@@ -97,7 +97,7 @@ def collect_all_files() -> list[str]:
     ]
     js_files = [
         p.relative_to(REPO_ROOT).as_posix()
-        for p in sorted((REPO_ROOT / "Sources/Margins/Resources/Editor").glob("*.js"))
+        for p in sorted((REPO_ROOT / "Sources/MarginsShared/Resources/Editor").glob("*.js"))
     ]
     return sorted(swift_files + js_files)
 

@@ -1,26 +1,26 @@
-import AppKit
+import Foundation
 import SwiftUI
 import WebKit
 import MarginsCore
 
 /// Owns the WKWebView that hosts the tracked-changes editor and exposes a typed async API over it.
 @MainActor
-final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-    let webView: WKWebView
-    var onMessage: ((String, [String: Any]) -> Void)?
+public final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    public let webView: WKWebView
+    public var onMessage: ((String, [String: Any]) -> Void)?
     /// Resolves `margins-asset://img/<id>.<ext>` for the web view.
-    var assetLookup: ((String) -> Asset?)? {
+    public var assetLookup: ((String) -> Asset?)? {
         get { assetHandler.lookup }
         set { assetHandler.lookup = newValue }
     }
     /// Stores pasted/dropped image bytes and returns their `margins-asset://` URL.
-    var onAddAsset: ((Data, String) -> String?)?
+    public var onAddAsset: ((Data, String) -> String?)?
     private var isReady = false
-    var isReadyForSnapshot: Bool { isReady }
+    public var isReadyForSnapshot: Bool { isReady }
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private let assetHandler = AssetSchemeHandler()
 
-    override init() {
+    public override init() {
         let config = WKWebViewConfiguration()
         let controller = WKUserContentController()
         config.userContentController = controller
@@ -30,23 +30,34 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         controller.add(WeakHandler(self), name: "margins")
         controller.addScriptMessageHandler(AssetUploadHandler(self), contentWorld: .page, name: "assets")
         webView.navigationDelegate = self
+        #if os(macOS)
         webView.setValue(false, forKey: "drawsBackground")
+        #else
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.backgroundColor = .clear
+        #endif
         #if DEBUG
-        if #available(macOS 13.3, *) { webView.isInspectable = true }
+        if #available(macOS 13.3, iOS 16.4, *) { webView.isInspectable = true }
         #endif
         if let dir = Self.editorDirectory {
             webView.loadFileURL(dir.appendingPathComponent("editor.html"), allowingReadAccessTo: dir)
         }
     }
 
-    /// Finds `Editor/` inside the SwiftPM resource bundle, whether running from `swift run`
-    /// (bundle next to the binary) or from the packaged Margins.app (bundle in Contents/Resources).
-    static var editorDirectory: URL? {
-        let name = "Margins_Margins.bundle"
+    /// Finds `Editor/` inside the SwiftPM resource bundle (`Bundle.module` first, then packaged `.app` locations).
+    public static var editorDirectory: URL? {
+        if let direct = Bundle.module.resourceURL?.appendingPathComponent("Editor"),
+           FileManager.default.fileExists(atPath: direct.appendingPathComponent("editor.html").path) {
+            return direct
+        }
+        let bundleNames = ["Margins_MarginsShared.bundle", "Margins_Margins.bundle"]
         var candidates: [URL] = []
-        if let r = Bundle.main.resourceURL { candidates.append(r.appendingPathComponent(name)) }
-        candidates.append(Bundle.main.bundleURL.appendingPathComponent(name))
-        if let exe = Bundle.main.executableURL { candidates.append(exe.deletingLastPathComponent().appendingPathComponent(name)) }
+        for name in bundleNames {
+            if let r = Bundle.main.resourceURL { candidates.append(r.appendingPathComponent(name)) }
+            candidates.append(Bundle.main.bundleURL.appendingPathComponent(name))
+            if let exe = Bundle.main.executableURL { candidates.append(exe.deletingLastPathComponent().appendingPathComponent(name)) }
+        }
         for c in candidates {
             var roots = [c, c.appendingPathComponent("Contents/Resources")]
             if let r = Bundle(url: c)?.resourceURL { roots.insert(r, at: 0) }
@@ -59,11 +70,11 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         return nil
     }
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
         if type == "openURL" {
             if let s = body["url"] as? String, let url = URL(string: s), Self.openableSchemes.contains(url.scheme?.lowercased() ?? "") {
-                NSWorkspace.shared.open(url)
+                PlatformRuntime.services.openURL(url)
             }
             return
         }
@@ -75,37 +86,45 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         onMessage?(type, body)
     }
 
-    func ready() async {
+    public func ready() async {
         if isReady { return }
         await withCheckedContinuation { readyWaiters.append($0) }
     }
 
     @discardableResult
-    func call(_ body: String, _ args: [String: Any] = [:]) async throws -> Any? {
+    public func call(_ body: String, _ args: [String: Any] = [:]) async throws -> Any? {
         await ready()
         return try await webView.callAsyncJavaScript(body, arguments: args, in: nil, contentWorld: .page)
     }
 
     // MARK: typed API
 
-    func load(_ html: String, annotations: DocumentAnnotations = DocumentAnnotations(), session: String? = nil) async {
+    public func load(_ html: String, annotations: DocumentAnnotations = DocumentAnnotations(), session: String? = nil) async {
         _ = try? await call("return window.margins.load(html, annotations, session)",
                             ["html": html, "annotations": Self.jsonObject(annotations), "session": session.map { $0 as Any } ?? NSNull()])
     }
 
     /// Deliver pending debounced edit/review events before the final save on Quit.
-    func flushForSave() async {
+    public func flushForSave() async {
         guard isReady else { return }
         _ = try? await call("window.margins.flushForSave()")
     }
 
-    func html() async -> String? {
+    public func html() async -> String? {
         try? await call("return window.margins.html()") as? String
     }
 
-    struct BlocksResult { var blocks: [Block]; var focus: [String]; var revision: Int; var blockStates: [String: String] }
+    public struct BlocksResult {
+        public var blocks: [Block]
+        public var focus: [String]
+        public var revision: Int
+        public var blockStates: [String: String]
+        public init(blocks: [Block], focus: [String], revision: Int, blockStates: [String: String]) {
+            self.blocks = blocks; self.focus = focus; self.revision = revision; self.blockStates = blockStates
+        }
+    }
 
-    func blocks() async throws -> BlocksResult {
+    public func blocks() async throws -> BlocksResult {
         let r = try await call("return window.margins.getBlocks()") as? [String: Any] ?? [:]
         let blocks = (r["blocks"] as? [[String: Any]] ?? []).compactMap { d -> Block? in
             guard let id = d["id"] as? String, let html = d["html"] as? String else { return nil }
@@ -115,16 +134,16 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
                             blockStates: r["blockStates"] as? [String: String] ?? [:])
     }
 
-    struct Snapshot { var html: String; var annotations: DocumentAnnotations }
-    struct ApplyResult { var html: String; var annotations: DocumentAnnotations; var missing: [String]; var changes: Int }
+    public struct Snapshot { public var html: String; public var annotations: DocumentAnnotations }
+    public struct ApplyResult { public var html: String; public var annotations: DocumentAnnotations; public var missing: [String]; public var changes: Int }
 
-    func snapshot() async -> Snapshot? {
+    public func snapshot() async -> Snapshot? {
         guard let r = try? await call("return window.margins.snapshot()") as? [String: Any],
               let html = r["html"] as? String else { return nil }
         return Snapshot(html: html, annotations: Self.annotations(in: r) ?? DocumentAnnotations())
     }
 
-    func apply(step: Int, edits: [EditOp], direct: Bool, runID: UUID, expectedRevision: Int, blockStates: [String: String], parentRunID: UUID? = nil) async throws -> ApplyResult {
+    public func apply(step: Int, edits: [EditOp], direct: Bool, runID: UUID, expectedRevision: Int, blockStates: [String: String], parentRunID: UUID? = nil) async throws -> ApplyResult {
         let payload = edits.map { ["op": $0.op.rawValue, "blockId": $0.blockId, "html": $0.html] }
         var options: [String: Any] = ["runId": runID.uuidString.lowercased(), "expectedRevision": expectedRevision, "blockStates": blockStates]
         if let parentRunID { options["parentRunId"] = parentRunID.uuidString.lowercased() }
@@ -142,16 +161,16 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
                             ["step": step, "blockId": blockID.map { $0 as Any } ?? NSNull()])
     }
 
-    func resolve(accept: Bool, step: Int? = nil, all: Bool = false) async {
-        var filter: [String: Any] = [:]
-        if let step { filter["step"] = step }
-        if all { filter["all"] = true }
-        _ = try? await call("return window.margins.\(accept ? "accept" : "reject")(filter)", ["filter": filter])
+    public struct RefineContext {
+        public var blockId: String
+        public var step: Int
+        public var original: String
+        public var proposed: String
+        public var revision: Int
+        public var blockStates: [String: String]
     }
 
-    struct RefineContext { var blockId: String; var step: Int; var original: String; var proposed: String; var revision: Int; var blockStates: [String: String] }
-
-    func refineContext(cid: String) async -> RefineContext? {
+    public func refineContext(cid: String) async -> RefineContext? {
         guard let r = try? await call("return window.margins.refineContext(cid)", ["cid": cid]) as? [String: Any],
               let bid = r["blockId"] as? String else { return nil }
         return RefineContext(blockId: bid, step: (r["step"] as? NSNumber)?.intValue ?? 0,
@@ -197,13 +216,10 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     func visibleAnchorHeading() async -> String? {
         try? await call("return window.margins.visibleAnchorHeading()") as? String
     }
-    func liveWordCount() async -> Int {
+    public func liveWordCount() async -> Int {
         (try? await call("return window.margins.liveWordCount()") as? NSNumber)?.intValue ?? 0
     }
-    func insertImage(src: String, alt: String) async {
-        _ = try? await call("window.margins.insertImage(src, alt)", ["src": src, "alt": alt])
-    }
-    func setOutline(_ on: Bool) async { _ = try? await call("window.margins.setOutline(on)", ["on": on]) }
+    public func setOutline(_ on: Bool) async { _ = try? await call("window.margins.setOutline(on)", ["on": on]) }
     func setCloudMode(_ on: Bool) async { _ = try? await call("window.margins.setCloudMode(on)", ["on": on]) }
     func setFonts(document: String, ui: String) async {
         _ = try? await call("window.margins.setFonts(docFont, uiFont)", ["docFont": document, "uiFont": ui])
@@ -263,21 +279,38 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             throw ProviderError.protocolError("A passage the agent was editing changed while it was working. Your edits were kept; retry the instruction on the current document.")
         }
     }
-    func openThread(_ id: UUID) async {
+    public func openThread(_ id: UUID) async {
         _ = try? await call("window.margins.openThread(id)", ["id": id.uuidString.lowercased()])
     }
-    func showFind() async {
-        webView.window?.makeFirstResponder(webView)
+    public func showFind() async {
+        focusEditor()
         _ = try? await call("window.margins.showFind()")
     }
-    func findNext(backward: Bool = false) async {
+    public func findNext(backward: Bool = false) async {
         _ = try? await call("window.margins.findNext(backward)", ["backward": backward])
     }
-    func format(_ command: String) async {
-        webView.window?.makeFirstResponder(webView)
+    public func format(_ command: String) async {
+        focusEditor()
         _ = try? await call("window.margins.format(command)", ["command": command])
     }
-    func editLink() async { _ = try? await call("window.margins.editLink()") }
+    public func editLink() async { _ = try? await call("window.margins.editLink()") }
+    public func insertImage(src: String, alt: String) async {
+        _ = try? await call("window.margins.insertImage(src, alt)", ["src": src, "alt": alt])
+    }
+    public func resolve(accept: Bool, step: Int? = nil, all: Bool = false) async {
+        var filter: [String: Any] = [:]
+        if let step { filter["step"] = step }
+        if all { filter["all"] = true }
+        _ = try? await call("return window.margins.\(accept ? "accept" : "reject")(filter)", ["filter": filter])
+    }
+
+    private func focusEditor() {
+        #if os(macOS)
+        webView.window?.makeFirstResponder(webView)
+        #else
+        webView.becomeFirstResponder()
+        #endif
+    }
 
     fileprivate func addAsset(_ body: Any) -> String? {
         guard let d = body as? [String: Any], let mime = d["mime"] as? String, mime.hasPrefix("image/"),
@@ -288,10 +321,10 @@ final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     static let openableSchemes: Set<String> = ["http", "https", "mailto"]
 
     // Keep links from navigating the editor away.
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-            if Self.openableSchemes.contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+            if Self.openableSchemes.contains(url.scheme?.lowercased() ?? "") { PlatformRuntime.services.openURL(url) }
             decisionHandler(.cancel)
         } else {
             decisionHandler(.allow)
@@ -308,11 +341,21 @@ private final class WeakHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-struct EditorView: NSViewRepresentable {
-    let bridge: EditorBridge
-    func makeNSView(context: Context) -> WKWebView { bridge.webView }
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
+#if os(macOS)
+public struct EditorView: NSViewRepresentable {
+    public let bridge: EditorBridge
+    public init(bridge: EditorBridge) { self.bridge = bridge }
+    public func makeNSView(context: Context) -> WKWebView { bridge.webView }
+    public func updateNSView(_ nsView: WKWebView, context: Context) {}
 }
+#elseif os(iOS)
+public struct EditorView: UIViewRepresentable {
+    public let bridge: EditorBridge
+    public init(bridge: EditorBridge) { self.bridge = bridge }
+    public func makeUIView(context: Context) -> WKWebView { bridge.webView }
+    public func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+#endif
 
 /// Serves images stored in the document to the editor. `<img>` rendering means SVG scripts never run.
 private final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {

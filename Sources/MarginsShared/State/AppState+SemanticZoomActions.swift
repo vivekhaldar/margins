@@ -1,8 +1,7 @@
-import AppKit
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     private var promotableSemanticZoomHTML: String? {
         guard semanticZoomStop != .full, !semanticZoomLoading, semanticZoomError == nil,
               let html = semanticZoomHTML else { return nil }
@@ -11,20 +10,13 @@ extension AppState {
 
     func copySemanticZoomMarkdown() {
         guard let html = promotableSemanticZoomHTML else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(MarkdownExporter.markdown(fromHTML: html), forType: .string)
+        PlatformRuntime.services.copyStringToPasteboard(MarkdownExporter.markdown(fromHTML: html))
     }
 
     func copySemanticZoomRichText() {
         guard let html = promotableSemanticZoomHTML else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(html, forType: .html)
-        let text = (try? NSAttributedString(
-            data: Data(html.utf8),
-            options: [.documentType: NSAttributedString.DocumentType.html],
-            documentAttributes: nil))?.string ?? MarkdownExporter.markdown(fromHTML: html)
-        pasteboard.setString(text, forType: .string)
+        let text = MarkdownExporter.markdown(fromHTML: html)
+        PlatformRuntime.services.copyHTMLAndTextToPasteboard(html: html, plainText: text)
     }
 
     func replaceWithSemanticZoom() {
@@ -59,7 +51,7 @@ extension AppState {
             duplicate.pruneAssets()
             let url = Self.uniqueURL(named: "\(doc.title) — Summary")
             try duplicate.encoded().write(to: url, options: .atomic)
-            DocumentWindows.shared.open(url)
+            PlatformRuntime.syncDocumentHost?.openSyncedDocument(at: url)
         } catch {
             semanticZoomError = "Couldn't duplicate summary: \(error.localizedDescription)"
         }

@@ -1,11 +1,11 @@
 // Standalone ESLint 9 flat config for Margins' embedded editor scripts.
-// Scripts are loaded via <script> tags in Sources/Margins/Resources/Editor/editor.html.
+// Scripts are loaded via <script> tags in Sources/MarginsShared/Resources/Editor/editor.html.
 export default [
   {
     ignores: ["build/**", ".build/**"],
   },
   {
-    files: ["Sources/Margins/Resources/Editor/*.js"],
+    files: ["Sources/MarginsShared/Resources/Editor/*.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "script",

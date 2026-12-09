@@ -1,24 +1,23 @@
-import AppKit
 import Foundation
 import MarginsCore
 
 /// App-wide theme catalog: bundled themes plus user JSON themes from
-/// `~/Library/Application Support/Margins/Themes`, reloaded live when that folder changes.
+/// `Application Support/Margins/Themes`, reloaded live when that folder changes.
 @MainActor
-final class ThemeStore: ObservableObject {
-    static let shared = ThemeStore()
+public final class ThemeStore: ObservableObject {
+    public static let shared = ThemeStore()
 
-    @Published private(set) var themes: [MarginsTheme] = [.builtInDefault]
+    @Published public private(set) var themes: [MarginsTheme] = [.builtInDefault]
     private var source: DispatchSourceFileSystemObject?
     private var reloadWork: DispatchWorkItem?
 
-    static var userThemesDirectory: URL {
+    public static var userThemesDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Margins/Themes", isDirectory: true)
     }
 
-    static var bundledThemesDirectory: URL? {
+    public static var bundledThemesDirectory: URL? {
         EditorBridge.editorDirectory?.deletingLastPathComponent().appendingPathComponent("Themes", isDirectory: true)
     }
 
@@ -27,16 +26,16 @@ final class ThemeStore: ObservableObject {
         watchUserDirectory()
     }
 
-    func theme(id: String) -> MarginsTheme { ThemeCatalog.theme(id: id, in: themes) }
+    public func theme(id: String) -> MarginsTheme { ThemeCatalog.theme(id: id, in: themes) }
 
-    func reload() {
+    public func reload() {
         let builtIn = Self.bundledThemesDirectory.map { ThemeLoader.loadDirectory($0) } ?? []
         let user = ThemeLoader.loadDirectory(Self.userThemesDirectory)
         let merged = ThemeCatalog.merge(builtIn: builtIn, user: user) { NSLog("Margins themes: %@", $0) }
         if merged != themes { themes = merged }
     }
 
-    func openThemesFolder() {
+    public func openThemesFolder() {
         let dir = Self.userThemesDirectory
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -44,7 +43,7 @@ final class ThemeStore: ObservableObject {
             NSLog("Margins themes: could not create %@: %@", dir.path, error.localizedDescription)
             return
         }
-        NSWorkspace.shared.activateFileViewerSelecting([dir])
+        PlatformRuntime.services.revealDirectory(dir)
         if source == nil { watchUserDirectory() }
     }
 

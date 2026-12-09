@@ -1,5 +1,6 @@
 import AppKit
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 /// Unobtrusive toolbar pill that appears only when an update is available, in progress, waiting for agents, or errored.

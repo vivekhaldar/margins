@@ -30,7 +30,7 @@ APP=build/Margins.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Margins" "$APP/Contents/MacOS/Margins"
-cp -R "$BIN_DIR/Margins_Margins.bundle" "$APP/Contents/Resources/"
+cp -R "$BIN_DIR/Margins_MarginsShared.bundle" "$APP/Contents/Resources/"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # regenerate: swift scripts/make-icon.swift
 
 cat > "$APP/Contents/Info.plist" <<PLIST

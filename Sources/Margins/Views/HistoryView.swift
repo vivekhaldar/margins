@@ -1,4 +1,5 @@
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 /// How the document evolved: every agent change, your edits, and review bursts — with a slug, not just a number.

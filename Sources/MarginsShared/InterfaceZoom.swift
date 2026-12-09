@@ -9,7 +9,7 @@ private struct UIFontFamilyKey: EnvironmentKey {
     static let defaultValue: String = FontPreferences.systemDefault
 }
 
-extension EnvironmentValues {
+public extension EnvironmentValues {
     var interfaceZoom: Double {
         get { self[InterfaceZoomKey.self] }
         set { self[InterfaceZoomKey.self] = newValue }
@@ -21,14 +21,14 @@ extension EnvironmentValues {
     }
 }
 
-enum UITextStyle {
+public enum UITextStyle {
     case headline
     case body
     case callout
     case caption
     case caption2
 
-    var baseSize: CGFloat {
+    public var baseSize: CGFloat {
         switch self {
         case .headline: return 13
         case .body: return 13
@@ -38,7 +38,7 @@ enum UITextStyle {
         }
     }
 
-    var defaultWeight: Font.Weight? {
+    public var defaultWeight: Font.Weight? {
         switch self {
         case .headline: return .semibold
         default: return nil
@@ -46,12 +46,12 @@ enum UITextStyle {
     }
 }
 
-enum UITypography {
-    static func font(_ style: UITextStyle, scale: Double, weight: Font.Weight? = nil, design: Font.Design = .default, family: String = FontPreferences.systemDefault) -> Font {
+public enum UITypography {
+    public static func font(_ style: UITextStyle, scale: Double, weight: Font.Weight? = nil, design: Font.Design = .default, family: String = FontPreferences.systemDefault) -> Font {
         font(size: style.baseSize, scale: scale, weight: weight ?? style.defaultWeight, design: design, family: family)
     }
 
-    static func font(size: CGFloat, scale: Double, weight: Font.Weight? = nil, design: Font.Design = .default, family: String = FontPreferences.systemDefault) -> Font {
+    public static func font(size: CGFloat, scale: Double, weight: Font.Weight? = nil, design: Font.Design = .default, family: String = FontPreferences.systemDefault) -> Font {
         let pts = max(6, size * CGFloat(scale))
         let w = weight ?? .regular
         if design == .monospaced {
@@ -72,7 +72,7 @@ enum UITypography {
         }
     }
 
-    static func controlSize(for scale: Double, compact: Bool = false) -> ControlSize {
+    public static func controlSize(for scale: Double, compact: Bool = false) -> ControlSize {
         if compact {
             return scale >= 1.75 ? .regular : (scale >= 1.25 ? .small : .mini)
         }
@@ -92,7 +92,7 @@ private struct ScaledFontModifier: ViewModifier {
     }
 }
 
-extension View {
+public extension View {
     func uiFont(_ style: UITextStyle, weight: Font.Weight? = nil, design: Font.Design = .default) -> some View {
         modifier(ScaledFontModifier(size: style.baseSize, weight: weight ?? style.defaultWeight, design: design))
     }

@@ -1,16 +1,22 @@
-import AppKit
 import Foundation
 import MarginsCore
 
 /// The selected passage an inline thread is anchored to; cloud tasks launched from a thread carry it.
-struct CloudThreadAnchor {
-    var id: UUID
-    var quote: String
-    var focus: [String]
-    var anchor: String
+public struct CloudThreadAnchor {
+    public var id: UUID
+    public var quote: String
+    public var focus: [String]
+    public var anchor: String
+
+    public init(id: UUID, quote: String, focus: [String], anchor: String) {
+        self.id = id
+        self.quote = quote
+        self.focus = focus
+        self.anchor = anchor
+    }
 }
 
-extension AppState {
+public extension AppState {
     private static let cloudQueuedPollIntervalNanoseconds: UInt64 = 10_000_000_000
     private static let cloudReconnectDelayNanoseconds: UInt64 = 5_000_000_000
 
@@ -342,7 +348,7 @@ extension AppState {
         guard let outcome = state.notificationOutcome(
             summary: intent.summary, detail: excerpt, error: intent.error, hasEdits: intent.status == .pending
         ) else { return }
-        AgentNotifications.shared.coordinator.notify(
+        PlatformRuntime.services.notifyAgentOutcome(
             documentURL: fileURL,
             step: intent.step,
             intentID: intent.id,
@@ -441,7 +447,7 @@ extension AppState {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http" else { return }
-        NSWorkspace.shared.open(url)
+        PlatformRuntime.services.openURL(url)
     }
 
     // MARK: - Helpers

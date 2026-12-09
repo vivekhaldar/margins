@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import MarginsCore
 import SwiftUI
 
@@ -6,7 +8,7 @@ private struct MarginsThemeKey: EnvironmentKey {
     static let defaultValue = ResolvedTheme.fallback
 }
 
-extension EnvironmentValues {
+public extension EnvironmentValues {
     /// The active Margins theme for this window's appearance; SwiftUI chrome reads colors from it.
     var marginsTheme: ResolvedTheme {
         get { self[MarginsThemeKey.self] }
@@ -14,7 +16,7 @@ extension EnvironmentValues {
     }
 }
 
-extension Color {
+public extension Color {
     init(hex: String) {
         guard let rgba = ThemeColor.parse(hex) else {
             self = .primary
@@ -24,13 +26,15 @@ extension Color {
     }
 }
 
-extension ResolvedTheme {
+public extension ResolvedTheme {
     func swiftUIColor(_ token: String) -> Color { Color(hex: color(token)) }
 }
 
+#if os(macOS)
 /// Native sidebar material behind the instruction pane for themes that opt into vibrancy.
-struct SidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
+public struct SidebarMaterial: NSViewRepresentable {
+    public init() {}
+    public func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = .sidebar
         view.blendingMode = .behindWindow
@@ -38,14 +42,24 @@ struct SidebarMaterial: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
+#else
+public struct SidebarMaterial: View {
+    public init() {}
+    public var body: some View {
+        Rectangle().fill(.ultraThinMaterial)
+    }
+}
+#endif
 
 /// Paints a rail-style surface: the theme's rail color, or sidebar vibrancy tinted by it.
-struct ThemedRailBackground: View {
+public struct ThemedRailBackground: View {
     @Environment(\.marginsTheme) private var theme
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         if theme.chrome.sidebarVibrancy {
             ZStack {
                 SidebarMaterial()
@@ -58,15 +72,19 @@ struct ThemedRailBackground: View {
 }
 
 /// A theme palette token usable anywhere SwiftUI takes a ShapeStyle (fill, foregroundStyle, background).
-struct ThemeToken: ShapeStyle {
-    let name: String
+public struct ThemeToken: ShapeStyle {
+    public let name: String
 
-    func resolve(in environment: EnvironmentValues) -> Color {
+    public init(name: String) {
+        self.name = name
+    }
+
+    public func resolve(in environment: EnvironmentValues) -> Color {
         environment.marginsTheme.swiftUIColor(name)
     }
 }
 
-extension ShapeStyle where Self == ThemeToken {
+public extension ShapeStyle where Self == ThemeToken {
     static var themeRail: ThemeToken { ThemeToken(name: "railBg") }
     static var themeSheet: ThemeToken { ThemeToken(name: "sheetBg") }
     static var themeLine: ThemeToken { ThemeToken(name: "line") }

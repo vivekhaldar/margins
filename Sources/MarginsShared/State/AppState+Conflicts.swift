@@ -1,7 +1,7 @@
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     var canMergeConflictWithAgent: Bool {
         activeProvider != nil && !busy
     }

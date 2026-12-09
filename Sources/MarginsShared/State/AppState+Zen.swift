@@ -1,7 +1,7 @@
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     // MARK: - Zen Mode (#6)
 
     func toggleZenMode() { zenMode.toggle() }

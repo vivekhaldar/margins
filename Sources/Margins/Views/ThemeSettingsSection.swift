@@ -1,4 +1,5 @@
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 /// Settings › Appearance: appearance mode, theme gallery, and the user themes folder.

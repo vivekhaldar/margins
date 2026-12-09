@@ -1,4 +1,5 @@
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 /// Settings › Copilot Cloud: the Pull requests policy and, in Auto, the model that decides per task.

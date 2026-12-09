@@ -4,7 +4,7 @@ import MarginsCore
 /// Amp Cloud Agents (`amp -ox`): a cloud-only backend next to Copilot Cloud. Amp runs are watched only
 /// through their own launch stream — focus, wake and reopen never invoke `amp` (a `threads continue`
 /// would send a new prompt), so an interrupted stream is reported as "Outcome unknown" instead.
-extension AppState {
+public extension AppState {
     var ampClient: AmpCloudClient { Self.sharedAmpClient }
 
     // MARK: - Routing
@@ -266,7 +266,7 @@ extension AppState {
         }
         guard let updated = doc.intents.first(where: { $0.id == intentID }),
               let notification = AmpCloudLifecycle.notificationOutcome(for: updated, state: state) else { return }
-        AgentNotifications.shared.coordinator.notify(
+        PlatformRuntime.services.notifyAgentOutcome(
             documentURL: fileURL,
             step: updated.step,
             intentID: updated.id,

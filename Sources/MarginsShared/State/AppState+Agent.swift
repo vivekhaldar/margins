@@ -1,7 +1,7 @@
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     // MARK: - Instructions
 
     var busy: Bool { inFlight > 0 }

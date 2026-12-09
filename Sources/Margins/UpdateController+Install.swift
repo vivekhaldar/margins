@@ -1,5 +1,6 @@
 import Foundation
 import MarginsCore
+import MarginsShared
 
 enum UpdateInstallError: Error, LocalizedError {
     case ineligible(UpdateIneligibilityReason)

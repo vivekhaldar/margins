@@ -1,7 +1,7 @@
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     func startWatchingCurrentFile() {
         let watcher = fileWatcher ?? FileChangeWatcher { [weak self] url in
             Task { @MainActor [weak self] in

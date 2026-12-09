@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import Foundation
 import MarginsCore
 import SwiftUI
@@ -6,8 +8,8 @@ import SwiftUI
 /// App-level coordinator for Google Drive sync: manages OAuth sign-in, background polling,
 /// debounced pushes after autosave, quit flushing, and library index updates.
 @MainActor
-final class SyncController: ObservableObject {
-    static let shared = SyncController()
+public final class SyncController: ObservableObject {
+    public static let shared = SyncController()
 
     private static let configKey = "googleDriveOAuthConfig"
     private static let clientSecretAccount = "googleDriveOAuthClientSecret"
@@ -15,16 +17,16 @@ final class SyncController: ObservableObject {
         clientID: Bundle.main.object(forInfoDictionaryKey: "MarginsGoogleClientID") as? String ?? "",
         clientSecret: Bundle.main.object(forInfoDictionaryKey: "MarginsGoogleClientSecret") as? String ?? ""
     )
-    var hasBundledOAuthClient: Bool { Self.bundledConfig.isConfigured }
-    var hasOAuthClient: Bool { oauthConfig.usingDefault(Self.bundledConfig).isConfigured }
+    public var hasBundledOAuthClient: Bool { Self.bundledConfig.isConfigured }
+    public var hasOAuthClient: Bool { oauthConfig.usingDefault(Self.bundledConfig).isConfigured }
     private static let onboardingDismissedKey = "syncOnboardingDismissed"
-    static var indexURL: URL {
+    public static var indexURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Margins", isDirectory: true)
         return support.appendingPathComponent("sync-index.json")
     }
 
-    @Published var oauthConfig: GoogleOAuthConfig {
+    @Published public var oauthConfig: GoogleOAuthConfig {
         didSet {
             guard oauthConfig != oldValue else { return }
             if (needsSecretMigration || oauthConfig.clientSecret != oldValue.clientSecret),
@@ -39,14 +41,14 @@ final class SyncController: ObservableObject {
             Task { await oauth.updateConfig(cfg) }
         }
     }
-    @Published private(set) var isConnected: Bool = false
-    @Published private(set) var status: SyncStatus = .disconnected
-    @Published private(set) var index: SyncIndex
-    @Published private(set) var conflictSidecars: [UUID: ConflictSidecar] = [:]
-    @Published private(set) var recentAutoMergeMessage: String?
-    @Published var lastError: String?
-    @Published var isSigningIn = false
-    @Published var showOnboarding = false
+    @Published public private(set) var isConnected: Bool = false
+    @Published public private(set) var status: SyncStatus = .disconnected
+    @Published public private(set) var index: SyncIndex
+    @Published public private(set) var conflictSidecars: [UUID: ConflictSidecar] = [:]
+    @Published public private(set) var recentAutoMergeMessage: String?
+    @Published public var lastError: String?
+    @Published public var isSigningIn = false
+    @Published public var showOnboarding = false
 
     private let defaults: UserDefaults
     private var needsSecretMigration = false
@@ -57,9 +59,8 @@ final class SyncController: ObservableObject {
     private var autoMergeBannerTask: Task<Void, Never>?
     private var pushTasks: [URL: Task<Void, Never>] = [:]
     private var activeObserver: NSObjectProtocol?
-    private var activeLoopback: LoopbackOAuthServer?
 
-    init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         var loadedConfig: GoogleOAuthConfig
         var migrationError: String?
@@ -87,7 +88,7 @@ final class SyncController: ObservableObject {
             backend: backend,
             documentsFolder: AppState.documentsFolder,
             indexURL: Self.indexURL,
-            hostName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+            hostName: PlatformRuntime.services.deviceDisplayName
         )
 
         let connected = tokenStore.load() != nil
@@ -104,17 +105,17 @@ final class SyncController: ObservableObject {
             guard let self else { return }
             await self.engine.setCanOverwriteLocalFile { docID, url in
                 await MainActor.run {
-                    DocumentWindows.shared.canSyncOverwriteLocalFile(docID: docID, url: url)
+                    PlatformRuntime.syncDocumentHost?.canSyncOverwriteLocalFile(docID: docID, url: url) ?? true
                 }
             }
             await self.engine.setPrepareLocalOverwrite { docID, url, data in
                 await MainActor.run {
-                    DocumentWindows.shared.prepareSyncOverwrite(docID: docID, url: url, data: data)
+                    PlatformRuntime.syncDocumentHost?.prepareSyncOverwrite(docID: docID, url: url, data: data) ?? true
                 }
             }
             await self.engine.setWillWriteLocalFile { url, data in
                 await MainActor.run {
-                    DocumentWindows.shared.markSelfWrite(at: url, data: data)
+                    PlatformRuntime.syncDocumentHost?.markSelfWrite(at: url, data: data)
                 }
             }
             await self.engine.setEventHandler { [weak self] event in
@@ -130,6 +131,7 @@ final class SyncController: ObservableObject {
             }
         }
 
+        #if os(macOS)
         activeObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
@@ -140,6 +142,7 @@ final class SyncController: ObservableObject {
                 await self.syncNow()
             }
         }
+        #endif
     }
 
     deinit {
@@ -149,7 +152,7 @@ final class SyncController: ObservableObject {
 
     // MARK: - Connection
 
-    func connectGoogleDrive() {
+    public func connectGoogleDrive() {
         guard !isSigningIn else { return }
         guard hasOAuthClient else {
             lastError = "Enter a Google OAuth Client ID in Settings → Sync first."
@@ -160,15 +163,8 @@ final class SyncController: ObservableObject {
 
         Task {
             do {
-                let server = try LoopbackOAuthServer()
-                activeLoopback = server
-                let pkce = PKCE()
-                let authURL = try await oauth.authorizationURL(redirectURI: server.redirectURI, pkce: pkce)
-                NSWorkspace.shared.open(authURL)
-
-                let code = try await server.waitForCode(expectedState: pkce.state, timeout: 300)
-                activeLoopback = nil
-                _ = try await oauth.exchangeCode(code, redirectURI: server.redirectURI, codeVerifier: pkce.codeVerifier)
+                let auth = try await PlatformRuntime.services.authenticateGoogleOAuth(oauth: oauth)
+                _ = try await oauth.exchangeCode(auth.code, redirectURI: auth.redirectURI, codeVerifier: auth.codeVerifier)
 
                 isConnected = true
                 isSigningIn = false
@@ -178,21 +174,19 @@ final class SyncController: ObservableObject {
                 startBackgroundPolling()
                 _ = await engine.syncAll(uploadExistingLocal: uploadExisting)
             } catch {
-                activeLoopback?.close()
-                activeLoopback = nil
+                PlatformRuntime.services.cancelGoogleOAuth()
                 isSigningIn = false
                 lastError = error.localizedDescription
             }
         }
     }
 
-    func cancelSignIn() {
-        activeLoopback?.close()
-        activeLoopback = nil
+    public func cancelSignIn() {
+        PlatformRuntime.services.cancelGoogleOAuth()
         isSigningIn = false
     }
 
-    func disconnectGoogleDrive() {
+    public func disconnectGoogleDrive() {
         pollTask?.cancel()
         pollTask = nil
         for task in pushTasks.values { task.cancel() }
@@ -205,19 +199,19 @@ final class SyncController: ObservableObject {
         }
     }
 
-    func dismissOnboarding() {
+    public func dismissOnboarding() {
         showOnboarding = false
         defaults.set(true, forKey: Self.onboardingDismissedKey)
     }
 
     // MARK: - Syncing
 
-    func syncNow() async {
+    public func syncNow() async {
         guard isConnected else { return }
         _ = await engine.syncAll()
     }
 
-    func schedulePush(for url: URL) {
+    public func schedulePush(for url: URL) {
         let standardized = url.standardizedFileURL
         guard isConnected, isInSyncedLibrary(standardized) else { return }
         pushTasks[standardized]?.cancel()
@@ -230,7 +224,7 @@ final class SyncController: ObservableObject {
     }
 
     /// Flushes any pending debounced uploads before the app terminates.
-    func flushPendingPushes() async {
+    public func flushPendingPushes() async {
         guard isConnected else { return }
         let pendingURLs = Array(pushTasks.keys)
         for task in pushTasks.values { task.cancel() }
@@ -240,42 +234,42 @@ final class SyncController: ObservableObject {
         }
     }
 
-    func isInSyncedLibrary(_ url: URL) -> Bool {
+    public func isInSyncedLibrary(_ url: URL) -> Bool {
         url.deletingLastPathComponent().standardizedFileURL == AppState.documentsFolder.standardizedFileURL
     }
 
-    func entry(for docID: UUID) -> SyncEntry? {
+    public func entry(for docID: UUID) -> SyncEntry? {
         index.entry(for: docID)
     }
 
-    func refreshLocalLibrary() {
+    public func refreshLocalLibrary() {
         Task { _ = await engine.scanLocalLibrary() }
     }
 
-    func openFromLibrary(_ entry: SyncEntry) async {
+    public func openFromLibrary(_ entry: SyncEntry) async {
         let localURL = entry.localURL(in: AppState.documentsFolder)
         if entry.state != .cloudOnly, FileManager.default.fileExists(atPath: localURL.path) {
-            DocumentWindows.shared.open(localURL)
+            PlatformRuntime.syncDocumentHost?.openSyncedDocument(at: localURL)
             return
         }
         do {
             let downloaded = try await engine.ensureLocal(docID: entry.docID)
-            DocumentWindows.shared.open(downloaded)
+            PlatformRuntime.syncDocumentHost?.openSyncedDocument(at: downloaded)
         } catch {
             lastError = "Couldn't download “\(entry.title)”: \(error.localizedDescription)"
         }
     }
 
-    func clearConflict(for docID: UUID) {
+    public func clearConflict(for docID: UUID) {
         conflictSidecars.removeValue(forKey: docID)
         Task { await engine.clearConflict(for: docID) }
     }
 
-    func conflictSidecar(for docID: UUID) -> ConflictSidecar? {
+    public func conflictSidecar(for docID: UUID) -> ConflictSidecar? {
         conflictSidecars[docID] ?? engine.baseStore.loadConflict(for: docID)
     }
 
-    func updateConflictHunks(for docID: UUID, remainingIDs: Set<UUID>, remainingIndices: [UUID: Int] = [:]) {
+    public func updateConflictHunks(for docID: UUID, remainingIDs: Set<UUID>, remainingIndices: [UUID: Int] = [:]) {
         guard var sidecar = conflictSidecar(for: docID) else { return }
         sidecar.hunks = sidecar.hunks.compactMap { hunk in
             guard remainingIDs.contains(hunk.id) else { return nil }
@@ -294,7 +288,7 @@ final class SyncController: ObservableObject {
         }
     }
 
-    func completeConflictResolution(for docID: UUID, resolvedDocument: MarginsDocument) async {
+    public func completeConflictResolution(for docID: UUID, resolvedDocument: MarginsDocument) async {
         conflictSidecars.removeValue(forKey: docID)
         do {
             _ = try await engine.completeConflictResolution(for: docID, resolvedDocument: resolvedDocument)
@@ -303,7 +297,7 @@ final class SyncController: ObservableObject {
         }
     }
 
-    func moveToSyncedLibrary(state: AppState) {
+    public func moveToSyncedLibrary(state: AppState) {
         let source = state.fileURL.standardizedFileURL
         guard !isInSyncedLibrary(source) else { return }
         Task {
@@ -344,13 +338,7 @@ final class SyncController: ObservableObject {
         let existing = ((try? FileManager.default.contentsOfDirectory(at: AppState.documentsFolder, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == MarginsDocument.fileExtension }
         guard !existing.isEmpty else { return true }
-
-        let alert = NSAlert()
-        alert.messageText = "Upload existing documents to Google Drive?"
-        alert.informativeText = "Found \(existing.count) local document\(existing.count == 1 ? "" : "s") in ~/Documents/Margins. Margins will upload them to your Drive’s Margins folder and deduplicate by document ID."
-        alert.addButton(withTitle: "Upload Existing Documents")
-        alert.addButton(withTitle: "Sync New Edits Only")
-        return alert.runModal() == .alertFirstButtonReturn
+        return PlatformRuntime.services.confirmInitialDriveUpload(localDocumentCount: existing.count)
     }
 
     private func handle(_ event: SyncEvent) {
@@ -360,7 +348,7 @@ final class SyncController: ObservableObject {
         case .indexUpdated(let newIndex):
             index = newIndex
         case .documentPulled(_, let url):
-            DocumentWindows.shared.reloadOpenWindowIfNeeded(at: url)
+            PlatformRuntime.syncDocumentHost?.reloadOpenDocumentIfNeeded(at: url)
         case .documentAutoMerged:
             recentAutoMergeMessage = "Merged changes from Drive"
             autoMergeBannerTask?.cancel()
@@ -374,10 +362,10 @@ final class SyncController: ObservableObject {
         case .conflictsUpdated(let docID, let hunks):
             if hunks.isEmpty {
                 conflictSidecars.removeValue(forKey: docID)
-                DocumentWindows.shared.syncConflictsUpdated(for: docID, sidecar: nil)
+                PlatformRuntime.syncDocumentHost?.syncConflictsUpdated(for: docID, sidecar: nil)
             } else if let sidecar = engine.baseStore.loadConflict(for: docID) {
                 conflictSidecars[docID] = sidecar
-                DocumentWindows.shared.syncConflictsUpdated(for: docID, sidecar: sidecar)
+                PlatformRuntime.syncDocumentHost?.syncConflictsUpdated(for: docID, sidecar: sidecar)
             }
         }
     }
@@ -391,6 +379,6 @@ final class SyncController: ObservableObject {
     }
 }
 
-extension Notification.Name {
+public extension Notification.Name {
     static let marginsOpenLibraryPicker = Notification.Name("com.vivekhaldar.margins.openLibraryPicker")
 }

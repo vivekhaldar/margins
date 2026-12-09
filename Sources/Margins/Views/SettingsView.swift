@@ -1,5 +1,6 @@
 import AppKit
 import MarginsCore
+import MarginsShared
 import SwiftUI
 import UserNotifications
 

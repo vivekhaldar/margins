@@ -1,7 +1,7 @@
 import Foundation
 import MarginsCore
 
-extension AppState {
+public extension AppState {
     // MARK: - Providers
 
     var activeProvider: ProviderConfig? {
