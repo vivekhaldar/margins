@@ -29,7 +29,6 @@ extension SyncEngine {
 
         removeConflictCopyIfPresent(for: entry)
         baseStore.removeConflict(for: docID)
-        baseStore.saveBase(data, for: docID)
 
         entry.conflictFilename = nil
         entry.title = finalDoc.title
@@ -43,7 +42,8 @@ extension SyncEngine {
     }
 
     /// Attempts a structured three-way merge when local and remote revisions diverge.
-    /// Returns `true` if handled (either auto-merged cleanly or recorded as inline conflicts).
+    /// Returns `true` if handled, or `false` if deferred because the open window has unsaved edits.
+    @discardableResult
     func mergeDivergence(entry: SyncEntry,
                          localURL: URL,
                          localDoc: MarginsDocument,
@@ -53,7 +53,10 @@ extension SyncEngine {
                          remoteModified: Date?,
                          remoteData: Data,
                          remoteDoc: MarginsDocument,
-                         remoteHash: String) async throws {
+                         remoteHash: String) async throws -> Bool {
+        if let check = canOverwriteLocalFile, !(await check(entry.docID, localURL)) {
+            return false
+        }
         let cachedBase = baseStore.loadBase(for: entry.docID)
         let result = DocumentMerger.merge(base: cachedBase, local: localDoc, remote: remoteDoc)
 
@@ -65,6 +68,7 @@ extension SyncEngine {
                 remoteID: remoteID,
                 remoteRev: remoteRev,
                 remoteModified: remoteModified,
+                remoteData: remoteData,
                 remoteHash: remoteHash
             )
         } else {
@@ -81,6 +85,7 @@ extension SyncEngine {
                 remoteHash: remoteHash
             )
         }
+        return true
     }
 
     private func applyCleanAutoMerge(entry: SyncEntry,
@@ -89,6 +94,7 @@ extension SyncEngine {
                                      remoteID: String?,
                                      remoteRev: String?,
                                      remoteModified: Date?,
+                                     remoteData: Data,
                                      remoteHash: String) async throws {
         var docWithVersion = mergedDoc
         docWithVersion.snapshot(
@@ -105,7 +111,8 @@ extension SyncEngine {
 
         removeConflictCopyIfPresent(for: entry)
         baseStore.removeConflict(for: entry.docID)
-        baseStore.saveBase(mergedData, for: entry.docID)
+        // Store the actual remote revision as base until the follow-up upload succeeds in pushEntry.
+        baseStore.saveBase(remoteData, for: entry.docID)
 
         var updated = entry
         if let remoteID { updated.driveFileId = remoteID }

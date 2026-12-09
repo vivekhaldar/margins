@@ -29,6 +29,8 @@ public struct ConflictHunk: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     /// 0-based top-level block index in `mergedDocument.html`.
     public var blockIndex: Int
+    /// Number of consecutive top-level blocks in `mergedDocument.html` covered by `localHTML`.
+    public var localBlockCount: Int
     public var baseHTML: String?
     public var localHTML: String?
     public var remoteHTML: String?
@@ -37,16 +39,45 @@ public struct ConflictHunk: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(),
                 blockIndex: Int,
+                localBlockCount: Int? = nil,
                 baseHTML: String? = nil,
                 localHTML: String? = nil,
                 remoteHTML: String? = nil,
                 wordDiffMetadata: [DiffSpan] = []) {
         self.id = id
         self.blockIndex = blockIndex
+        if let localBlockCount {
+            self.localBlockCount = localBlockCount
+        } else if let localHTML, !localHTML.isEmpty {
+            self.localBlockCount = max(1, HTMLBlockMerger.splitBlocks(localHTML).count)
+        } else {
+            self.localBlockCount = 0
+        }
         self.baseHTML = baseHTML
         self.localHTML = localHTML
         self.remoteHTML = remoteHTML
         self.wordDiffMetadata = wordDiffMetadata
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, blockIndex, localBlockCount, baseHTML, localHTML, remoteHTML, wordDiffMetadata
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        blockIndex = try c.decode(Int.self, forKey: .blockIndex)
+        baseHTML = try c.decodeIfPresent(String.self, forKey: .baseHTML)
+        localHTML = try c.decodeIfPresent(String.self, forKey: .localHTML)
+        remoteHTML = try c.decodeIfPresent(String.self, forKey: .remoteHTML)
+        wordDiffMetadata = try c.decodeIfPresent([DiffSpan].self, forKey: .wordDiffMetadata) ?? []
+        if let count = try c.decodeIfPresent(Int.self, forKey: .localBlockCount) {
+            localBlockCount = count
+        } else if let localHTML, !localHTML.isEmpty {
+            localBlockCount = max(1, HTMLBlockMerger.splitBlocks(localHTML).count)
+        } else {
+            localBlockCount = 0
+        }
     }
 }
 

@@ -20,6 +20,19 @@ extension AppState {
         await editor.setConflicts(hunks, remoteTimestamp: timestamp, canMergeWithAgent: canMergeConflictWithAgent)
     }
 
+    func reloadForConflictSync(sidecar: ConflictSidecar? = nil) {
+        let url = fileURL.standardizedFileURL
+        if !busy, previewing == nil, !hasUnsavedLocalEdits,
+           var incoming = try? readDocument(at: url).document {
+            incoming.pruneAssets()
+            if incoming != doc {
+                reloadFromExternalChange(url)
+                return
+            }
+        }
+        Task { await syncConflictsToEditor(sidecar: sidecar) }
+    }
+
     func navigateConflict(delta: Int) {
         Task { await editor.navigateConflict(delta: delta) }
     }
@@ -51,6 +64,11 @@ extension AppState {
         }
         let remainingRaw = body["remainingIds"] as? [String] ?? []
         let remainingIDs = Set(remainingRaw.compactMap(UUID.init(uuidString:)))
+        let indicesRaw = body["remainingIndices"] as? [String: Int] ?? [:]
+        var remainingIndices: [UUID: Int] = [:]
+        for (key, value) in indicesRaw {
+            if let uuid = UUID(uuidString: key) { remainingIndices[uuid] = value }
+        }
 
         if SyncController.shared.conflictSidecar(for: doc.id) != nil {
             if remainingIDs.isEmpty {
@@ -60,11 +78,16 @@ extension AppState {
                     await SyncController.shared.completeConflictResolution(for: docID, resolvedDocument: resolvedDoc)
                 }
             } else {
-                SyncController.shared.updateConflictHunks(for: doc.id, remainingIDs: remainingIDs)
+                SyncController.shared.updateConflictHunks(for: doc.id, remainingIDs: remainingIDs, remainingIndices: remainingIndices)
                 scheduleSave()
             }
         } else if !externalConflictHunks.isEmpty {
-            externalConflictHunks.removeAll { !remainingIDs.contains($0.id) }
+            externalConflictHunks = externalConflictHunks.compactMap { hunk in
+                guard remainingIDs.contains(hunk.id) else { return nil }
+                var updated = hunk
+                if let newIndex = remainingIndices[hunk.id] { updated.blockIndex = newIndex }
+                return updated
+            }
             if externalConflictHunks.isEmpty {
                 doc.snapshot(
                     html: doc.html,

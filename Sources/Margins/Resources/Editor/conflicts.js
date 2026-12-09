@@ -21,11 +21,12 @@
     }).join('');
   }
 
-  function unhideTarget(target) {
-    if (!target) return;
-    target.classList.remove('conflict-hidden');
-    delete target.dataset.conflictId;
-    if (!target.className) target.removeAttribute('class');
+  function unhideTargets(targets) {
+    targets.forEach((target) => {
+      target.classList.remove('conflict-hidden');
+      delete target.dataset.conflictId;
+      if (!target.className) target.removeAttribute('class');
+    });
   }
 
   function focusEditableBlock(doc, el) {
@@ -40,31 +41,32 @@
     });
   }
 
-  function applyRemoteChoice(ctx, hunk, card, target) {
+  function applyRemoteChoice(ctx, hunk, card, targets) {
     const nodes = hunk.remoteHTML ? ctx.blocksFrom(ctx.sanitize(hunk.remoteHTML)) : [];
-    if (target) {
-      if (nodes.length) target.replaceWith(...nodes);
-      else target.remove();
+    if (targets.length) {
+      if (nodes.length) targets[0].replaceWith(...nodes);
+      else targets[0].remove();
+      for (let i = 1; i < targets.length; i += 1) targets[i].remove();
     } else {
       nodes.forEach((n) => ctx.doc.insertBefore(n, card));
     }
   }
 
-  function applyBothChoice(ctx, hunk, card, target) {
+  function applyBothChoice(ctx, hunk, card, targets) {
     const remoteNodes = hunk.remoteHTML ? ctx.blocksFrom(ctx.sanitize(hunk.remoteHTML)) : [];
-    if (!target) {
+    if (!targets.length) {
       remoteNodes.forEach((n) => ctx.doc.insertBefore(n, card));
       return;
     }
-    unhideTarget(target);
-    let after = target;
+    unhideTargets(targets);
+    let after = targets[targets.length - 1];
     remoteNodes.forEach((n) => { after.after(n); after = n; });
   }
 
-  function applyEditChoice(ctx, hunk, card, target) {
-    let focusEl = target;
-    if (target) {
-      unhideTarget(target);
+  function applyEditChoice(ctx, hunk, card, targets) {
+    let focusEl = targets[0] || null;
+    if (targets.length) {
+      unhideTargets(targets);
     } else if (hunk.remoteHTML) {
       const nodes = ctx.blocksFrom(ctx.sanitize(hunk.remoteHTML));
       nodes.forEach((n) => ctx.doc.insertBefore(n, card));
@@ -73,23 +75,71 @@
     focusEditableBlock(ctx.doc, focusEl);
   }
 
-  function applyChoiceToDOM(ctx, hunk, action, card, target) {
-    if (action === 'mine') unhideTarget(target);
-    else if (action === 'remote') applyRemoteChoice(ctx, hunk, card, target);
-    else if (action === 'both') applyBothChoice(ctx, hunk, card, target);
-    else if (action === 'edit') applyEditChoice(ctx, hunk, card, target);
+  function applyChoiceToDOM(ctx, hunk, action, card, targets) {
+    if (action === 'mine') unhideTargets(targets);
+    else if (action === 'remote') applyRemoteChoice(ctx, hunk, card, targets);
+    else if (action === 'both') applyBothChoice(ctx, hunk, card, targets);
+    else if (action === 'edit') applyEditChoice(ctx, hunk, card, targets);
     card.remove();
   }
 
   function clearConflictCards(doc) {
     doc.querySelectorAll('.conflict-card').forEach((card) => card.remove());
-    doc.querySelectorAll('.conflict-hidden').forEach(unhideTarget);
+    unhideTargets([...doc.querySelectorAll('.conflict-hidden')]);
   }
 
-  function findTargetBlock(doc, conflictId) {
-    return [...doc.children].find(
+  function findTargetBlocks(doc, conflictId) {
+    return [...doc.children].filter(
       (el) => el.dataset.conflictId === conflictId && !el.classList.contains('conflict-card'),
-    ) || null;
+    );
+  }
+
+  function normalizedBlockText(html) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html || '';
+    return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function resolveCardIndex(blocks, hunk) {
+    const clamped = Math.max(0, Math.min(hunk.blockIndex || 0, blocks.length));
+    if (!hunk.localHTML || !blocks.length) return clamped;
+    const expected = normalizedBlockText(hunk.localHTML);
+    if (!expected) return clamped;
+    const count = Math.max(1, hunk.localBlockCount || 1);
+    const sliceText = (start) => blocks.slice(start, start + count)
+      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+      .join(' ').trim();
+    if (clamped < blocks.length && sliceText(clamped) === expected) return clamped;
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i <= blocks.length - count; i += 1) {
+      if (sliceText(i) === expected) {
+        const dist = Math.abs(i - clamped);
+        if (dist < bestDist) { best = i; bestDist = dist; }
+      }
+    }
+    return best >= 0 ? best : clamped;
+  }
+
+  function computeRemainingIndices(doc, activeHunks) {
+    const blocks = [...doc.children].filter((el) => !el.classList.contains('conflict-card'));
+    const indices = {};
+    for (const hunk of activeHunks) {
+      const targets = findTargetBlocks(doc, hunk.id);
+      if (targets.length) {
+        const pos = blocks.indexOf(targets[0]);
+        if (pos >= 0) { indices[hunk.id] = pos; continue; }
+      }
+      const card = doc.querySelector(`.conflict-card[data-conflict-id="${CSS.escape(hunk.id)}"]`);
+      if (card) {
+        let countBefore = 0;
+        for (let el = doc.firstElementChild; el && el !== card; el = el.nextElementSibling) {
+          if (!el.classList.contains('conflict-card')) countBefore += 1;
+        }
+        indices[hunk.id] = countBefore;
+      }
+    }
+    return indices;
   }
 
   function buildCard(ctx, state, hunk, index, total, onAction) {
@@ -155,7 +205,7 @@
       if (idx === -1) return false;
       const hunk = state.activeHunks[idx];
       const card = doc.querySelector(`.conflict-card[data-conflict-id="${CSS.escape(conflictId)}"]`);
-      if (card) applyChoiceToDOM(ctx, hunk, action, card, findTargetBlock(doc, conflictId));
+      if (card) applyChoiceToDOM(ctx, hunk, action, card, findTargetBlocks(doc, conflictId));
       state.activeHunks.splice(idx, 1);
       state.currentIdx = state.activeHunks.length ? Math.min(state.currentIdx, state.activeHunks.length - 1) : -1;
       normalize();
@@ -164,6 +214,7 @@
       if (notify) {
         post('conflictResolved', {
           conflictId, action, remainingIds: state.activeHunks.map((h) => h.id),
+          remainingIndices: computeRemainingIndices(doc, state.activeHunks),
           html: currentHTML(), annotations: getAnnotations()?.snapshot(),
         });
       }
@@ -172,7 +223,7 @@
 
     function handleCardAction(hunk, act) {
       if (act === 'agent') {
-        const targetEl = findTargetBlock(doc, hunk.id);
+        const targetEl = findTargetBlocks(doc, hunk.id)[0] || null;
         post('mergeConflictWithAgent', { conflictId: hunk.id, blockId: targetEl?.dataset.bid || '', hunk });
         return;
       }
@@ -188,16 +239,15 @@
       if (!state.activeHunks.length) return;
 
       const blocks = [...doc.children].filter((el) => !el.classList.contains('conflict-card'));
-      const sorted = state.activeHunks.map((hunk, i) => ({ hunk, i }))
-        .sort((a, b) => (b.hunk.blockIndex || 0) - (a.hunk.blockIndex || 0));
-      for (const { hunk, i } of sorted) {
+      const placed = state.activeHunks.map((hunk, i) => ({ hunk, i, idx: resolveCardIndex(blocks, hunk) }))
+        .sort((a, b) => b.idx - a.idx);
+      for (const { hunk, i, idx } of placed) {
         const card = buildCard(ctx, state, hunk, i, state.activeHunks.length, handleCardAction);
-        const idx = Math.max(0, Math.min(hunk.blockIndex || 0, blocks.length));
-        const target = hunk.localHTML ? blocks[idx] : null;
-        if (target) {
-          target.classList.add('conflict-hidden');
-          target.dataset.conflictId = hunk.id;
-          doc.insertBefore(card, target);
+        const count = hunk.localHTML ? Math.max(1, hunk.localBlockCount || 1) : 0;
+        const targets = count > 0 ? blocks.slice(idx, idx + count) : [];
+        if (targets.length) {
+          targets.forEach((el) => { el.classList.add('conflict-hidden'); el.dataset.conflictId = hunk.id; });
+          doc.insertBefore(card, targets[0]);
         } else {
           doc.insertBefore(card, blocks[idx] || null);
         }
@@ -211,7 +261,7 @@
       ids.forEach((id) => resolveOne(id, choice, false));
       post('conflictResolved', {
         conflictId: ids[ids.length - 1], action: choice === 'remote' ? 'all-remote' : 'all-mine',
-        remainingIds: [], html: currentHTML(), annotations: getAnnotations()?.snapshot(),
+        remainingIds: [], remainingIndices: {}, html: currentHTML(), annotations: getAnnotations()?.snapshot(),
       });
     }
 

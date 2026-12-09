@@ -338,6 +338,17 @@ func runDocumentMergerTests() {
             // Markdown export never emits conflict-marker markup
             let md = MarkdownExporter.markdown(fromHTML: extMerge.mergedDocument.html)
             check(!md.contains("conflict-card") && !md.contains("<<<<<<<"), "exported Markdown has no conflict markup")
+
+            // Multi-block conflict records localBlockCount accurately
+            var splitBase = MarginsDocument()
+            splitBase.html = "<p>Original paragraph.</p>"
+            var splitLocal = splitBase
+            splitLocal.html = "<p>First half.</p><p>Second half.</p>"
+            var splitRemote = splitBase
+            splitRemote.html = "<p>Rewritten paragraph.</p>"
+            let splitRes = DocumentMerger.merge(base: splitBase, local: splitLocal, remote: splitRemote)
+            check(splitRes.conflicts.count == 1, "paragraph split vs rewrite emits 1 conflict hunk")
+            check(splitRes.conflicts.first?.localBlockCount == 2, "multi-block local conflict records localBlockCount == 2")
         }
 
         sem.signal()

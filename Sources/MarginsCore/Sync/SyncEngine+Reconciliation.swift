@@ -136,7 +136,7 @@ extension SyncEngine {
 
         let hasUnsyncedLocalEdits = localData != nil && (localHash != entry.lastSyncedContentHash || entry.state == .conflict)
         if hasUnsyncedLocalEdits, let localData, let localDoc = try? MarginsDocument.decode(localData) {
-            try await mergeDivergence(
+            return try await mergeDivergence(
                 entry: entry,
                 localURL: localURL,
                 localDoc: localDoc,
@@ -148,7 +148,6 @@ extension SyncEngine {
                 remoteDoc: remoteDoc,
                 remoteHash: remoteHash
             )
-            return true
         }
 
         guard let proceed = try await prepareAndVerifyOverwrite(

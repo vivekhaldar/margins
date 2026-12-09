@@ -275,9 +275,16 @@ final class SyncController: ObservableObject {
         conflictSidecars[docID] ?? engine.baseStore.loadConflict(for: docID)
     }
 
-    func updateConflictHunks(for docID: UUID, remainingIDs: Set<UUID>) {
+    func updateConflictHunks(for docID: UUID, remainingIDs: Set<UUID>, remainingIndices: [UUID: Int] = [:]) {
         guard var sidecar = conflictSidecar(for: docID) else { return }
-        sidecar.hunks = sidecar.hunks.filter { remainingIDs.contains($0.id) }
+        sidecar.hunks = sidecar.hunks.compactMap { hunk in
+            guard remainingIDs.contains(hunk.id) else { return nil }
+            var updated = hunk
+            if let newIndex = remainingIndices[hunk.id] {
+                updated.blockIndex = newIndex
+            }
+            return updated
+        }
         if sidecar.hunks.isEmpty {
             conflictSidecars.removeValue(forKey: docID)
             engine.baseStore.removeConflict(for: docID)

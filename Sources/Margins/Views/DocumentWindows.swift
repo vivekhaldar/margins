@@ -218,7 +218,7 @@ final class DocumentWindows {
 
     func syncConflictsUpdated(for docID: UUID, sidecar: ConflictSidecar?) {
         for state in states.values where state.doc.id == docID {
-            Task { await state.syncConflictsToEditor(sidecar: sidecar) }
+            state.reloadForConflictSync(sidecar: sidecar)
         }
     }
 
