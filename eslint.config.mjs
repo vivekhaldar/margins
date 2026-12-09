@@ -39,6 +39,11 @@ export default [
         DOMParser: "readonly",
         URL: "readonly",
         getComputedStyle: "readonly",
+        getSelection: "readonly",
+        FileReader: "readonly",
+        innerWidth: "readonly",
+        addEventListener: "readonly",
+        crypto: "readonly",
         webkit: "readonly",
 
         // Shared globals exposed across editor.html <script> tags
@@ -55,6 +60,7 @@ export default [
       },
     },
     rules: {
+      "no-undef": "error",
       "no-empty": "error",
       "no-debugger": "error",
       "complexity": ["warn", 18],

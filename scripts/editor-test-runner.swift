@@ -1,11 +1,11 @@
 // Shared WKWebView test harness for all Margins editor verification suites.
-// Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|typing|concurrency|diff|annotations> [args...]
+// Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations> [args...]
 import AppKit
 import WebKit
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let suite = args.first else {
-    print("Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|typing|concurrency|diff|annotations> [args...]")
+    print("Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations> [args...]")
     exit(2)
 }
 let suiteArgs = Array(args.dropFirst())
@@ -201,6 +201,7 @@ final class RunnerDelegate: NSObject, WKNavigationDelegate {
                 case "find": try await runSimpleSuite(script: "editor-find-tests.js", expected: "Editor find checks passed")
                 case "format": try await runSimpleSuite(script: "editor-format-tests.js", expected: "Editor formatting checks passed")
                 case "paragraph": try await runSimpleSuite(script: "editor-paragraph-tests.js", expected: "Editor paragraph checks passed")
+                case "threads": try await runSimpleSuite(script: "editor-threads-tests.js", expected: "Editor threads checks passed")
                 case "typing": try await runTypingSuite()
                 case "concurrency": try await runConcurrencySuite()
                 case "diff": try await runDiffSuite()

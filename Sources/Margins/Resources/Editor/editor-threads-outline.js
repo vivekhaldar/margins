@@ -4,7 +4,7 @@
   const parts = (window.MarginsEditorParts = window.MarginsEditorParts || {});
   const $ = (s) => document.querySelector(s);
   const doc = $('#doc');
-  let post, tops, isChg, insOf, clean, byBid;
+  let post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine;
   // ---------- outline ----------
   // A rail beside the page when there's room, otherwise a strip of ticks on the right edge that expands on hover.
   const outline = $('#outline'), otoc = $('#otoc'), oticks = $('#oticks'), scroller = $('#scroll');
@@ -391,7 +391,7 @@
   }
 
   parts.initThreadsOutline = (ctx) => {
-    ({post, tops, isChg, insOf, clean, byBid} = ctx);
+    ({post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine} = ctx);
     return {
       scroller, tin, scheduleOutline, buildOutline, layoutOutline, setOutline,
       selInfo, hideChip, startThread, openThreadId, closeThread,

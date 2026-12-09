@@ -360,7 +360,7 @@
     getAnnotations: () => annotations, captureAnnotationInput,
   });
   threads = window.MarginsEditorParts.initThreadsOutline({
-    $, doc, post, tops, isChg, insOf, clean, byBid,
+    $, doc, post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop: () => links.hideLinkPop(), closeRefine: () => findKeys?.closeRefine(),
   });
   findKeys = window.MarginsEditorParts.initFindAndKeys({
     $, doc, pop, popin, post, scroller: threads.scroller, lurl: links.lurl, tin: threads.tin,
