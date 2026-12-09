@@ -465,9 +465,7 @@
       if (docFont) root.setProperty('--doc-font', docFont); else root.removeProperty('--doc-font');
       if (uiFont) root.setProperty('--ui-font', uiFont); else root.removeProperty('--ui-font');
     },
-    showFind: (...a) => findKeys.showFind(...a),
-    findNext: (...a) => findKeys.findNext(...a),
-    editLink: () => links.editLink(),
+    showFind: (...a) => findKeys.showFind(...a), findNext: (...a) => findKeys.findNext(...a), editLink: () => links.editLink(),
     refineFailed(cid) { const ch = byCid(cid); if (ch) ch.classList.remove('refining'); },
     highlightStep: (step) => chgs().forEach((c) => c.classList.toggle('peek', step != null && c.dataset.step === String(step))),
     revealStep(step) { const c = select({ step })[0]; if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(c); } },
@@ -480,6 +478,8 @@
     liveWordCount: previewState.liveWordCount,
     setThreads: (list) => threads.setThreads(list),
     openThread: (id) => threads.openThreadId(id),
+    selectedText: () => getSelection()?.toString() || '',
+    startThreadFromSelection: () => { const info = threads.selInfo(); if (info) threads.startThread(info); },
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
   Object.assign(window.margins, conflicts?.api);

@@ -59,3 +59,18 @@ body.zen.zen-focus #doc > *:hover{opacity:1}
   .chg.refining>ins,#doc > .paragraph-working{animation:none;background:var(--accbg)}
   .zenpill{transform:translate(-50%,0)}
 }
+
+/* iPadOS / touch-first WebView ergonomics (#37):
+   explicit 44pt tap targets, always-visible diff actions, keyboard viewport inset,
+   and compact margin collapse on narrow Split View / portrait widths. */
+@media (pointer:coarse){
+  .tools{opacity:1;gap:6px}
+  .tools button,.tmark{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+  .tmark{opacity:.9}
+  .bar .btn{min-height:38px;padding:6px 12px}
+  .scroll{padding-bottom:calc(96px + var(--kb-inset, 0px));-webkit-overflow-scrolling:touch}
+}
+@media (max-width:900px){
+  .scroll{padding-left:16px;padding-right:16px}
+  article{padding-left:20px;padding-right:20px}
+}

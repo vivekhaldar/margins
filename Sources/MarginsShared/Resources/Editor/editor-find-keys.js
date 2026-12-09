@@ -255,6 +255,14 @@
     }
     handleReviewKey(e);
   });
+  if (window.visualViewport) {
+    const syncKeyboardInset = () => {
+      const inset = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+      document.documentElement.style.setProperty('--kb-inset', `${Math.round(inset)}px`);
+    };
+    window.visualViewport.addEventListener('resize', syncKeyboardInset);
+    window.visualViewport.addEventListener('scroll', syncKeyboardInset);
+  }
   parts.initFindAndKeys = (ctx) => {
     ({
       post, lurl, tin, chgs, normalize,
