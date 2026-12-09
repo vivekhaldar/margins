@@ -102,6 +102,20 @@ public struct GoogleOAuthConfig: Codable, Equatable, Sendable {
         !clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Reversed Google iOS client ID URL scheme (e.g. `com.googleusercontent.apps.12345-abc`).
+    public var reversedClientIDScheme: String? {
+        let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let parts = trimmed.split(separator: ".").map(String.init)
+        guard parts.count >= 2 else { return nil }
+        return parts.reversed().joined(separator: ".")
+    }
+
+    /// Standard iOS redirect URI for Google OAuth (`<reversed-client-id>:/oauth2redirect`).
+    public var iosRedirectURI: String? {
+        reversedClientIDScheme.map { "\($0):/oauth2redirect" }
+    }
+
     /// Settings may override the desktop client shipped with a release.
     public func usingDefault(_ bundled: GoogleOAuthConfig) -> GoogleOAuthConfig {
         let trimmedID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -146,6 +160,7 @@ public struct PKCE: Equatable, Sendable {
     }
 }
 
+#if os(macOS)
 /// Minimal loopback HTTP server bound to `127.0.0.1:0` for native macOS OAuth 2.0 PKCE redirects.
 public final class LoopbackOAuthServer: @unchecked Sendable {
     private var listenFD: Int32 = -1
@@ -256,24 +271,13 @@ public final class LoopbackOAuthServer: @unchecked Sendable {
             return .failure(.invalidResponse("Missing request path"))
         }
         let target = String(parts[1])
-        guard let comps = URLComponents(string: "http://127.0.0.1" + target) else {
+        guard let comps = URLComponents(string: "http://127.0.0.1" + target), let url = comps.url else {
             return .failure(.invalidResponse("Invalid callback URL"))
         }
-        let items = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
-            item.value.map { (item.name, $0) }
-        })
-        if let err = items["error"] {
-            return .failure(.invalidResponse("Google OAuth error: \(err)"))
-        }
-        guard items["state"] == expectedState else {
-            return .failure(.invalidResponse("OAuth state mismatch"))
-        }
-        guard let code = items["code"], !code.isEmpty else {
-            return .failure(.invalidResponse("Missing authorization code"))
-        }
-        return .success(code)
+        return GoogleOAuthClient.parseCallbackURL(url, expectedState: expectedState)
     }
 }
+#endif
 
 public actor GoogleOAuthClient {
     public private(set) var config: GoogleOAuthConfig
@@ -301,6 +305,25 @@ public actor GoogleOAuthClient {
 
     public func currentTokens() -> OAuthTokens? {
         tokenStore.load()
+    }
+
+    public static func parseCallbackURL(_ url: URL, expectedState: String) -> Result<String, SyncError> {
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return .failure(.invalidResponse("Invalid callback URL"))
+        }
+        let items = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        if let err = items["error"] {
+            return .failure(.invalidResponse("Google OAuth error: \(err)"))
+        }
+        guard items["state"] == expectedState else {
+            return .failure(.invalidResponse("OAuth state mismatch"))
+        }
+        guard let code = items["code"], !code.isEmpty else {
+            return .failure(.invalidResponse("Missing authorization code"))
+        }
+        return .success(code)
     }
 
     public func authorizationURL(redirectURI: String, pkce: PKCE) throws -> URL {

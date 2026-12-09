@@ -3,8 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "Margins",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
+        .library(name: "MarginsCore", targets: ["MarginsCore"]),
         .executable(name: "Margins", targets: ["Margins"]),
         .executable(name: "margins-cli", targets: ["MarginsCLI"]),
     ],

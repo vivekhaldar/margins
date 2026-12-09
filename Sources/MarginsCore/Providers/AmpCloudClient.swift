@@ -171,7 +171,11 @@ public struct AmpCloudClient: Sendable {
         } catch {
             throw AmpCloudError.credentialUnavailable(error.localizedDescription)
         }
+        #if os(macOS)
         var env = BinaryLocator.childEnvironment(for: amp)
+        #else
+        var env = ProcessInfo.processInfo.environment
+        #endif
         env[AmpCredentialProvider.environmentKey] = token
         return (amp, env, token)
     }

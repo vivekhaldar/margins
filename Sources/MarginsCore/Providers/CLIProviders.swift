@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 private struct CodexModelsCache: Decodable {
@@ -316,3 +317,4 @@ public final class ClaudeCodeProvider: ModelProvider {
         throw ProviderError.protocolError("Claude Code returned no result.")
     }
 }
+#endif

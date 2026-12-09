@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Minimal Agent Client Protocol (ACP) client: JSON-RPC 2.0, newline-delimited, over stdio.
@@ -342,3 +343,4 @@ actor AsyncLock {
         return try await body()
     }
 }
+#endif

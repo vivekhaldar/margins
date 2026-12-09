@@ -119,6 +119,7 @@ public struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
     }
 
     public static var defaults: [ProviderConfig] {
+        #if os(macOS)
         [
             ProviderConfig(kind: .copilot),
             ProviderConfig(kind: .codex),
@@ -128,6 +129,12 @@ public struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
             ProviderConfig(kind: .openAICompatible, name: "OpenAI API", enabled: false,
                            baseURL: "https://api.openai.com/v1"),
         ]
+        #else
+        [
+            ProviderConfig(kind: .openAICompatible, name: "LiteLLM / OpenAI API", enabled: true,
+                           baseURL: "https://api.openai.com/v1"),
+        ]
+        #endif
     }
 }
 
@@ -151,6 +158,7 @@ public enum ProviderError: LocalizedError {
 
 public enum ProviderFactory {
     public static func make(_ config: ProviderConfig, apiKey: String? = nil) throws -> ModelProvider {
+        #if os(macOS)
         func binary() throws -> URL {
             let name = config.kind.defaultBinary ?? ""
             guard let url = BinaryLocator.locate(name, override: config.binaryPath) else {
@@ -168,5 +176,16 @@ public enum ProviderFactory {
             }
             return OpenAICompatibleProvider(displayName: config.name, baseURL: url, apiKey: apiKey)
         }
+        #else
+        switch config.kind {
+        case .openAICompatible:
+            guard let url = URL(string: config.baseURL), !config.baseURL.isEmpty else {
+                throw ProviderError.notConfigured("Set a base URL for \(config.name).")
+            }
+            return OpenAICompatibleProvider(displayName: config.name, baseURL: url, apiKey: apiKey)
+        case .copilot, .codex, .claudeCode:
+            throw ProviderError.notConfigured("\(config.kind.title) requires macOS. Configure an OpenAI-compatible API endpoint in Settings.")
+        }
+        #endif
     }
 }

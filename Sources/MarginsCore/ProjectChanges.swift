@@ -8,6 +8,7 @@ public enum ProjectChanges {
 
     /// Nil when `folder` isn't inside a git work tree (or git is unavailable).
     public static func snapshot(_ folder: URL) -> Snapshot? {
+        #if os(macOS)
         guard let root = git(["rev-parse", "--show-toplevel"], in: folder)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !root.isEmpty, let out = git(["status", "--porcelain=v1", "-z", "-uall"], in: folder) else { return nil }
         let rootURL = URL(fileURLWithPath: root)
@@ -17,6 +18,9 @@ public enum ProjectChanges {
             snap[path] = attrs?[.modificationDate] as? Date ?? .distantPast
         }
         return snap
+        #else
+        return nil
+        #endif
     }
 
     /// Paths that are new, gone, or changed between two snapshots, sorted.
@@ -37,6 +41,7 @@ public enum ProjectChanges {
         return out
     }
 
+    #if os(macOS)
     private static func git(_ args: [String], in dir: URL) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -50,4 +55,5 @@ public enum ProjectChanges {
         p.waitUntilExit()
         return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
+    #endif
 }
