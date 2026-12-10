@@ -336,6 +336,7 @@ private struct NotificationsSettingsTab: View {
     @AppStorage(AgentNotificationPreferences.notifyOnFinishKey) private var notifyOnFinish = true
     @AppStorage(AgentNotificationPreferences.playSoundKey) private var playSound = true
     @AppStorage(AgentNotificationPreferences.onlyWhenInBackgroundKey) private var onlyWhenInBackground = true
+    @AppStorage(QuitPreferences.confirmQuitKeyKey) private var confirmQuitKey = true
     @StateObject private var authStatus = Local<UNAuthorizationStatus>(.notDetermined)
 
     var body: some View {
@@ -352,6 +353,12 @@ private struct NotificationsSettingsTab: View {
                 Toggle("Only when document is in background", isOn: $onlyWhenInBackground)
                     .disabled(!notifyOnFinish)
                 Text("Notifications fire for instructions, selection threads, tracked-change refinements, and tool approval prompts. Cancelled runs never notify.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Quitting") {
+                Toggle("Press ⌘Q twice or hold it to quit", isOn: $confirmQuitKey)
+                Text("Margins always asks before quitting while a local agent is running.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

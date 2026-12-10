@@ -190,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AgentNotifications.shared.installDelegate()
         UpdateController.shared.start()
         installZoomKeys()
+        QuitController.shared.install()
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -232,6 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var awaitingTermination = false
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if !awaitingTermination {
+            guard MainActor.assumeIsolated({ QuitController.shared.confirmQuitWithRunningAgents() }) else {
+                return .terminateCancel
+            }
             awaitingTermination = true
             Task { @MainActor in
                 UpdateController.shared.handleManualQuit()
