@@ -50,7 +50,9 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
         let config = await oauth.config
         guard let callbackScheme = config.reversedClientIDScheme,
               let redirectURI = config.iosRedirectURI else {
-            throw SyncError.missingConfiguration("Missing iOS Google OAuth client ID.")
+            throw SyncError.missingConfiguration(
+                "Invalid Google iOS OAuth Client ID (expected an ID ending in .apps.googleusercontent.com)."
+            )
         }
         let pkce = PKCE()
         let authURL = try await oauth.authorizationURL(redirectURI: redirectURI, pkce: pkce)
@@ -121,10 +123,10 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return activeScene?.windows.first(where: \.isKeyWindow)
+            ?? activeScene?.windows.first
             ?? ASPresentationAnchor()
     }
 }

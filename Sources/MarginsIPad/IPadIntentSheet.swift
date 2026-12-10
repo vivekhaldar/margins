@@ -5,6 +5,8 @@ import SwiftUI
 struct IPadIntentPane: View {
     @ObservedObject var state: AppState
     @Binding var draft: String
+    var onOpenSettings: () -> Void = {}
+    var onDismiss: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,7 +22,7 @@ struct IPadIntentPane: View {
         HStack {
             Image(systemName: "sparkles")
                 .foregroundStyle(.secondary)
-            if let provider = state.activeProvider {
+            if let provider = state.activeProvider, !provider.baseURL.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(provider.name)
                         .font(.subheadline.weight(.medium))
@@ -32,9 +34,8 @@ struct IPadIntentPane: View {
                     }
                 }
             } else {
-                Text("Configure endpoint in Settings")
+                Button("Configure endpoint in Settings", action: onOpenSettings)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
             }
             Spacer()
             if !state.running.isEmpty {
@@ -46,6 +47,16 @@ struct IPadIntentPane: View {
                     }
                 }
                 .font(.caption)
+            }
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide Agent Panel")
             }
         }
         .padding(.horizontal, 14)

@@ -5,15 +5,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct IPadContentView: View {
+    private enum ActiveSheet: String, Identifiable {
+        case settings
+        case history
+        case intent
+        var id: String { rawValue }
+    }
+
     @ObservedObject var state: AppState
     @ObservedObject private var sync = SyncController.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var showInspector = true
-    @State private var showIntentSheet = false
-    @State private var showHistory = false
-    @State private var showSettings = false
+    @State private var activeSheet: ActiveSheet?
     @State private var showImporter = false
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var intentDraft = ""
@@ -25,21 +31,24 @@ struct IPadContentView: View {
         } detail: {
             detailWorkspace
         }
-        .sheet(isPresented: $showSettings) {
-            IPadSettingsView(state: state)
-        }
-        .sheet(isPresented: $showHistory) {
-            IPadHistorySheet(state: state)
-        }
-        .sheet(isPresented: $showIntentSheet) {
-            NavigationStack {
-                IPadIntentPane(state: state, draft: $intentDraft)
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .settings:
+                IPadSettingsView(state: state)
+            case .history:
+                IPadHistorySheet(state: state)
+            case .intent:
+                NavigationStack {
+                    IPadIntentPane(state: state, draft: $intentDraft) {
+                        activeSheet = .settings
+                    }
                     .navigationTitle("Margins Agent")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { showIntentSheet = false }
+                            Button("Done") { activeSheet = nil }
                         }
                     }
+                }
             }
         }
         .fileImporter(
@@ -53,7 +62,11 @@ struct IPadContentView: View {
             guard let item else { return }
             Task { await importPhoto(item) }
         }
+        .onChange(of: colorScheme) { _, scheme in
+            state.effectiveColorScheme = scheme == .dark ? .dark : .light
+        }
         .onAppear {
+            state.effectiveColorScheme = colorScheme == .dark ? .dark : .light
             refreshLocalDocuments()
             sync.refreshLocalLibrary()
         }
@@ -117,17 +130,16 @@ struct IPadContentView: View {
                 }
             }
             ToolbarItem(placement: .bottomBar) {
-                HStack {
-                    Button { showSettings = true } label: {
-                        Label("Settings", systemImage: "gearshape")
-                    }
-                    Spacer()
-                    if sync.isConnected {
-                        Button {
-                            Task { await sync.syncNow() }
-                        } label: {
-                            Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                        }
+                Button { activeSheet = .settings } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+            }
+            if sync.isConnected {
+                ToolbarItem(placement: .bottomBar) {
+                    Button {
+                        Task { await sync.syncNow() }
+                    } label: {
+                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
             }
@@ -180,24 +192,37 @@ struct IPadContentView: View {
                 } label: {
                     Label("Find", systemImage: "magnifyingglass")
                 }
-                Button { showHistory = true } label: {
+                Button { activeSheet = .history } label: {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
                 ShareLink(item: state.fileURL) {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 Button {
-                    presentIntentUI()
+                    toggleIntentUI()
                 } label: {
-                    Label("Agent", systemImage: "sparkles")
+                    Label(
+                        showInspector && horizontalSizeClass == .regular ? "Hide Agent" : "Show Agent",
+                        systemImage: "sparkles"
+                    )
+                    .symbolVariant(showInspector && horizontalSizeClass == .regular ? .fill : .none)
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                Button { activeSheet = .settings } label: {
+                    Label("Settings", systemImage: "gearshape")
                 }
             }
         }
 
         if horizontalSizeClass == .regular {
             content.inspector(isPresented: $showInspector) {
-                IPadIntentPane(state: state, draft: $intentDraft)
-                    .inspectorColumnWidth(min: 280, ideal: 340, max: 420)
+                IPadIntentPane(
+                    state: state,
+                    draft: $intentDraft,
+                    onOpenSettings: { activeSheet = .settings },
+                    onDismiss: { withAnimation { showInspector = false } }
+                )
+                .inspectorColumnWidth(min: 280, ideal: 340, max: 420)
             }
         } else {
             content
@@ -229,11 +254,19 @@ struct IPadContentView: View {
         .background(.bar)
     }
 
+    private func toggleIntentUI() {
+        if horizontalSizeClass == .regular {
+            withAnimation { showInspector.toggle() }
+        } else {
+            activeSheet = (activeSheet == .intent) ? nil : .intent
+        }
+    }
+
     private func presentIntentUI() {
         if horizontalSizeClass == .regular {
             showInspector = true
         } else {
-            showIntentSheet = true
+            activeSheet = .intent
         }
     }
 

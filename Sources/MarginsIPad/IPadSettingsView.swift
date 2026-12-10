@@ -10,10 +10,11 @@ struct IPadSettingsView: View {
 
     @State private var baseURL = ""
     @State private var apiKey = ""
-    @State private var selectedModel = ""
-    @State private var customModel = ""
+    @State private var modelID = ""
     @State private var iosClientID = ""
     @State private var savedBanner: String?
+    @State private var loadError: String?
+    @State private var isLoadingModels = false
 
     private var openAIProvider: ProviderConfig? {
         state.providers.first { $0.kind == .openAICompatible }
@@ -52,30 +53,59 @@ struct IPadSettingsView: View {
             if let provider = openAIProvider {
                 let models = state.models[provider.id] ?? []
                 if !models.isEmpty {
-                    Picker("Model", selection: $selectedModel) {
+                    Picker("Model", selection: $modelID) {
                         ForEach(models, id: \.id) { model in
                             Text(model.name).tag(model.id)
                         }
                     }
                 }
             }
-            TextField("Model ID override", text: $customModel)
+            TextField("Model ID (e.g. gpt-4o or claude-sonnet-4-5)", text: $modelID)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
             HStack {
-                Button("Save & Load Models") {
+                Button {
                     saveOpenAIConfig()
-                    if let provider = openAIProvider {
-                        Task { await state.loadModels(for: provider) }
+                    guard let provider = openAIProvider else { return }
+                    isLoadingModels = true
+                    loadError = nil
+                    state.lastError = nil
+                    Task {
+                        await state.loadModels(for: provider)
+                        isLoadingModels = false
+                        let loaded = state.models[provider.id] ?? []
+                        if let error = state.lastError, !error.isEmpty, loaded.isEmpty {
+                            loadError = error
+                            savedBanner = nil
+                        } else {
+                            if modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                               let first = loaded.first {
+                                modelID = first.id
+                                saveOpenAIConfig()
+                            }
+                            savedBanner = loaded.isEmpty ? "Saved (0 models)" : "Loaded \(loaded.count) models"
+                        }
+                    }
+                } label: {
+                    if isLoadingModels {
+                        ProgressView()
+                    } else {
+                        Text("Save & Load Models")
                     }
                 }
+                .disabled(isLoadingModels || baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Spacer()
                 if let savedBanner {
                     Text(savedBanner)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+            if let loadError {
+                Text(loadError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
         } header: {
             Text("LLM Endpoint (OpenAI-Compatible / LiteLLM)")
@@ -86,7 +116,15 @@ struct IPadSettingsView: View {
 
     private var googleDriveSection: some View {
         Section {
-            TextField("iOS OAuth Client ID", text: $iosClientID)
+            if sync.hasBundledOAuthClient {
+                Label("Margins iPadOS OAuth client configured", systemImage: "checkmark.shield")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            TextField(
+                sync.hasBundledOAuthClient ? "Custom iOS OAuth Client ID (optional)" : "iOS OAuth Client ID",
+                text: $iosClientID
+            )
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .onChange(of: iosClientID) { _, newValue in
@@ -106,16 +144,27 @@ struct IPadSettingsView: View {
                     sync.disconnectGoogleDrive()
                 }
             } else {
-                Button {
-                    sync.connectGoogleDrive()
-                } label: {
+                HStack {
+                    Button {
+                        startGoogleSignIn()
+                    } label: {
+                        if sync.isSigningIn {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("Signing in…")
+                            }
+                        } else {
+                            Label("Sign in with Google", systemImage: "icloud.and.arrow.up")
+                        }
+                    }
+                    .disabled(sync.isSigningIn)
                     if sync.isSigningIn {
-                        ProgressView()
-                    } else {
-                        Label("Sign in with Google", systemImage: "icloud.and.arrow.up")
+                        Spacer()
+                        Button("Cancel", role: .cancel) {
+                            sync.cancelSignIn()
+                        }
                     }
                 }
-                .disabled(!sync.hasOAuthClient || sync.isSigningIn)
             }
 
             if let error = sync.lastError, !error.isEmpty {
@@ -145,20 +194,27 @@ struct IPadSettingsView: View {
         }
     }
 
+    private func startGoogleSignIn() {
+        let trimmed = iosClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        sync.oauthConfig = GoogleOAuthConfig(clientID: trimmed, clientSecret: "")
+        guard sync.hasOAuthClient else {
+            sync.lastError = "Enter a Google iOS OAuth Client ID above first (create an iOS OAuth 2.0 client ID for bundle ID app.getmargins.ipad in Google Cloud Console)."
+            return
+        }
+        sync.connectGoogleDrive()
+    }
+
     private func loadCurrentSettings() {
         if let provider = openAIProvider {
             baseURL = provider.baseURL
             apiKey = Keychain.get(provider.id.uuidString) ?? ""
-            selectedModel = provider.model
-            customModel = provider.model
+            modelID = provider.model
         }
         iosClientID = sync.oauthConfig.clientID
     }
 
     private func saveOpenAIConfig() {
-        let model = customModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? selectedModel
-            : customModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if let index = state.providers.firstIndex(where: { $0.kind == .openAICompatible }) {

@@ -163,6 +163,7 @@ public final class SyncController: ObservableObject {
 
         Task {
             do {
+                await oauth.updateConfig(oauthConfig.usingDefault(Self.bundledConfig))
                 let auth = try await PlatformRuntime.services.authenticateGoogleOAuth(oauth: oauth)
                 _ = try await oauth.exchangeCode(auth.code, redirectURI: auth.redirectURI, codeVerifier: auth.codeVerifier)
 

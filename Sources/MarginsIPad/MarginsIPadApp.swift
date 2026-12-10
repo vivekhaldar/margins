@@ -13,6 +13,7 @@ struct MarginsIPadApp: App {
         PlatformRuntime.syncDocumentHost = IPadDocumentHost.shared
         let initialURL = Self.initialDocumentURL()
         let appState = AppState(restoreLastDocument: false, untitledURL: initialURL)
+        IPadConfigBootstrap.applyIfPresent(to: appState)
         if FileManager.default.fileExists(atPath: initialURL.path) {
             appState.open(initialURL)
         }
@@ -41,6 +42,7 @@ struct MarginsIPadApp: App {
                 await sync.flushPendingPushes()
             }
         case .active:
+            IPadConfigBootstrap.applyIfPresent(to: state)
             sync.refreshLocalLibrary()
             if sync.isConnected {
                 Task { await sync.syncNow() }
