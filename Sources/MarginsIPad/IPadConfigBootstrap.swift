@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 import MarginsCore
 import MarginsShared
@@ -64,3 +65,4 @@ enum IPadConfigBootstrap {
         state.persistProviders()
     }
 }
+#endif

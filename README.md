@@ -148,7 +148,7 @@ scripts/check.sh --all    # full repo check (also run in CI)
 ```
 
 `scripts/check.sh` runs:
-- **`scripts/slop-check.py`** — zero-dependency structural and hygiene checks on `Sources/**/*.swift` and `Sources/Margins/Resources/Editor/*.js` (500 LOC file cap, 80 LOC function cap, no empty `catch` blocks, no stray `print`/`debugPrint`/`console.log`/`debugger`).
+- **`scripts/slop-check.py`** — zero-dependency structural and hygiene checks on `Sources/**/*.swift` and `Sources/MarginsShared/Resources/Editor/*.js` (500 LOC file cap, 80 LOC function cap, no empty `catch` blocks, no stray `print`/`debugPrint`/`console.log`/`debugger`).
 - **Build & tests** — on macOS 14+, `swift build`, `swift run MarginsSelfTest`, and `swift scripts/test-editor-semantic-zoom.swift`; with Node, `scripts/test-annotation-alignment.js`, `scripts/test-formatting.js`, `scripts/test-zen.js`, and `scripts/test-semantic-zoom.js`.
 - **Linters** — `swiftlint` (`.swiftlint.yml`) and `eslint` (`eslint.config.mjs`), optional locally and required in CI.
 

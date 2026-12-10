@@ -70,7 +70,7 @@ body.zen.zen-focus #doc > *:hover{opacity:1}
   .bar .btn{min-height:38px;padding:6px 12px}
   .scroll{padding-bottom:calc(96px + var(--kb-inset, 0px));-webkit-overflow-scrolling:touch}
 }
-@media (max-width:900px){
+@media (pointer:coarse) and (max-width:900px){
   .scroll{padding-left:16px;padding-right:16px}
   article{padding-left:20px;padding-right:20px}
 }

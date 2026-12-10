@@ -1,5 +1,10 @@
 import Foundation
 import MarginsCore
+#if canImport(AppKit)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 public extension AppState {
     private var promotableSemanticZoomHTML: String? {
@@ -15,8 +20,23 @@ public extension AppState {
 
     func copySemanticZoomRichText() {
         guard let html = promotableSemanticZoomHTML else { return }
-        let text = MarkdownExporter.markdown(fromHTML: html)
+        let text = Self.plainText(fromHTML: html) ?? MarkdownExporter.markdown(fromHTML: html)
         PlatformRuntime.services.copyHTMLAndTextToPasteboard(html: html, plainText: text)
+    }
+
+    private static func plainText(fromHTML html: String) -> String? {
+        #if canImport(AppKit) || canImport(UIKit)
+        return try? NSAttributedString(
+            data: Data(html.utf8),
+            options: [
+                .documentType: NSAttributedString.DocumentType.html,
+                .characterEncoding: String.Encoding.utf8.rawValue
+            ],
+            documentAttributes: nil
+        ).string
+        #else
+        return nil
+        #endif
     }
 
     func replaceWithSemanticZoom() {

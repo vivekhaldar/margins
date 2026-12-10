@@ -32,7 +32,9 @@ flowchart LR
 | Target | What |
 |---|---|
 | `MarginsCore` | UI-free library: `EditPlan` + schema + tolerant parser, `PromptBuilder`, the document model (`MarginsDocument`, `Intent`, `Version`), all providers, and the pluggable cloud sync layer (`SyncBackend`, `GoogleOAuth`, `GoogleDriveBackend`, `SyncIndex`, `SyncEngine`). |
-| `Margins` | The SwiftUI app (`AppState`, `SyncController`, `LibraryPickerView`, `ProjectFolderStore`, `FileChangeWatcher`) plus the `Resources/Editor` web editor. |
+| `MarginsShared` | Cross-platform (macOS + iPadOS) app layer: `AppState`, `EditorBridge`, `SyncController`, `ThemeStore`, `PlatformServices`, and the bundled `Resources/Editor` web editor and `Resources/Themes` JSON themes. |
+| `Margins` | The macOS SwiftUI shell (`DocumentWindows`, `LibraryPickerView`, `ProjectFolderStore`, `FileChangeWatcher`, `MacPlatformServices`, and macOS views). |
+| `MarginsIPad` | Thin iPadOS SwiftUI shell (`MarginsIPad/project.yml`, `Sources/MarginsIPad/`) wrapping `MarginsShared` with touch-first WebView ergonomics and `ASWebAuthenticationSession` OAuth. |
 | `MarginsCLI` (`margins-cli`) | Command-line access to the providers: `models`, `edit`. Handy for checking providers without the GUI. |
 | `MarginsSelfTest` | Self-test executable for the core logic (stands in for XCTest when only the Command Line Tools are installed). |
 

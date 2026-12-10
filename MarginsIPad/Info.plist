@@ -19,11 +19,9 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>MarginsGoogleClientID</key>
-	<string>127958988-20e3jv7uggkj0n2mn580rf5cd69rd4mf.apps.googleusercontent.com</string>
+	<string>$(MARGINS_GOOGLE_CLIENT_ID)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
