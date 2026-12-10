@@ -32,6 +32,7 @@ runCopilotCloudModelSelectionTests()
 runCloudClientTests()
 runCloudPRDeciderTests()
 runAmpTests()
+runPiProviderTests()
 runUpdaterTests()
 runQuitKeyGuardTests()
 

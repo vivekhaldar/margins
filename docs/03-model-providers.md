@@ -47,6 +47,12 @@ A small `ModelProvider` protocol (`listModels()`, `complete(request)`) with four
 
 `claude /login` with a Claude Pro/Max account uses that plan. Print mode can't prompt for permission, so the policy pre-approves a fixed tool list (`--allowedTools … --permission-mode dontAsk`). Anything else is refused.
 
+### Any configured model: pi coding agent
+
+`pi -p --mode json --no-session --system-prompt <…> <policy args> [--thinking <level>] [--model provider/id]`, prompt on stdin.
+
+[pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) reads providers, endpoints and keys from `~/.pi/agent/models.json` (an `apiKey` starting with `!` is a shell command, so it can read the same Keychain item Margins uses for an OpenAI-compatible provider). The model picker lists `pi --list-models` as `provider/id`. pi has no structured-output flag, so the schema is enforced by the system prompt and the edit-plan retry. It has no sandbox, no permission callback and no web tools.
+
 ### Cloud mode: Copilot Cloud or Amp remote orbs
 
 The composer's **Cloud** target has a backend picker. *Copilot* submits a GitHub Copilot coding-agent task through `gh`. *Amp* runs a remote orb against a GitHub project (`owner/repo`, pushed code only):
@@ -94,12 +100,12 @@ Every provider gets the same prompt and must return a JSON **edit plan**:
 
 The first version deliberately gave the model no tools. In practice that was too limiting: asked to "summarize this YouTube video", the agent could only apologize. So the backend became a full agent, and the user chooses how much it may do:
 
-| Policy | Copilot (ACP) | Codex | Claude |
-|---|---|---|---|
-| **Off** | every permission request rejected | `-s read-only`, `web_search="disabled"` | `--tools ""` |
-| **Research** (default) | fetch / search / read auto-allowed; execute / edit / delete → **inline Allow/Deny prompt** | `-s read-only`, `web_search="live"` | `WebFetch, WebSearch, Read, Grep, Glob` |
-| **Full agent** | everything allowed | `-s workspace-write`, network on, live search | + `Bash, Write, Edit` |
-| **Unrestricted** | everything allowed; prompt permits work outside the workspace | `-s danger-full-access`, live search | + `Bash, Write, Edit`, `--dangerously-skip-permissions --add-dir ~` |
+| Policy | Copilot (ACP) | Codex | Claude | pi |
+|---|---|---|---|---|
+| **Off** | every permission request rejected | `-s read-only`, `web_search="disabled"` | `--tools ""` | `--no-tools` |
+| **Research** (default) | fetch / search / read auto-allowed; execute / edit / delete → **inline Allow/Deny prompt** | `-s read-only`, `web_search="live"` | `WebFetch, WebSearch, Read, Grep, Glob` | `--tools read,grep,find,ls --no-mcp` |
+| **Full agent** | everything allowed | `-s workspace-write`, network on, live search | + `Bash, Write, Edit` | + `bash, edit, write` |
+| **Unrestricted** | everything allowed; prompt permits work outside the workspace | `-s danger-full-access`, live search | + `Bash, Write, Edit`, `--dangerously-skip-permissions --add-dir ~` | same as Full agent (no sandbox) |
 
 Design points:
 

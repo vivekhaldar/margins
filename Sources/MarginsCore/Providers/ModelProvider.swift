@@ -47,6 +47,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     case copilot      // GitHub Copilot subscription via `copilot --acp`
     case codex        // ChatGPT subscription via `codex exec`
     case claudeCode   // Claude Pro/Max subscription via `claude -p`
+    case pi           // Any model configured in the pi coding agent via `pi -p --mode json`
     case openAICompatible // API key: OpenAI, OpenRouter, Ollama, LM Studio, ...
 
     public var id: String { rawValue }
@@ -56,6 +57,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .copilot: return "GitHub Copilot"
         case .codex: return "ChatGPT (Codex)"
         case .claudeCode: return "Claude (Claude Code)"
+        case .pi: return "pi"
         case .openAICompatible: return "OpenAI-compatible API"
         }
     }
@@ -65,6 +67,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
         case .copilot: return "Uses your Copilot subscription through the official Copilot CLI (Agent Client Protocol)."
         case .codex: return "Uses your ChatGPT Plus/Pro/Team plan through the official Codex CLI (`codex login`)."
         case .claudeCode: return "Uses your Claude Pro/Max plan through the official Claude Code CLI (`claude /login`)."
+        case .pi: return "Uses the models and API keys configured for the pi coding agent (~/.pi/agent/models.json), e.g. a LiteLLM proxy."
         case .openAICompatible: return "Pay-per-token API key, or a local server such as Ollama (http://localhost:11434/v1)."
         }
     }
@@ -72,11 +75,15 @@ public enum ProviderKind: String, Codable, CaseIterable, Identifiable, Sendable 
     /// Whether this backend is a real agent that can use tools (web, shell, files).
     public var supportsTools: Bool { self != .openAICompatible }
 
+    /// Whether Margins can pass a reasoning effort to this backend.
+    public var supportsReasoningEffort: Bool { self == .codex || self == .pi }
+
     public var defaultBinary: String? {
         switch self {
         case .copilot: return "copilot"
         case .codex: return "codex"
         case .claudeCode: return "claude"
+        case .pi: return "pi"
         case .openAICompatible: return nil
         }
     }
@@ -102,7 +109,7 @@ public struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
     public var baseURL: String
     /// Default model id; empty = provider default.
     public var model: String
-    /// Codex only. Nil inherits the CLI configuration; optional for older saved settings.
+    /// Codex and pi only. Nil inherits the CLI configuration; optional for older saved settings.
     public var reasoningEffort: ReasoningEffort?
 
     public init(id: UUID = UUID(), kind: ProviderKind, name: String? = nil, enabled: Bool = true,
@@ -124,6 +131,7 @@ public struct ProviderConfig: Codable, Equatable, Identifiable, Sendable {
             ProviderConfig(kind: .copilot),
             ProviderConfig(kind: .codex),
             ProviderConfig(kind: .claudeCode),
+            ProviderConfig(kind: .pi, enabled: false),
             ProviderConfig(kind: .openAICompatible, name: "Ollama (local)", enabled: false,
                            baseURL: "http://localhost:11434/v1"),
             ProviderConfig(kind: .openAICompatible, name: "OpenAI API", enabled: false,
@@ -170,6 +178,7 @@ public enum ProviderFactory {
         case .copilot: return ACPProvider(displayName: config.name, executable: try binary(), arguments: ["--acp", "--disable-builtin-mcps"])
         case .codex: return CodexExecProvider(displayName: config.name, executable: try binary())
         case .claudeCode: return ClaudeCodeProvider(displayName: config.name, executable: try binary())
+        case .pi: return PiProvider(displayName: config.name, executable: try binary())
         case .openAICompatible:
             guard let url = URL(string: config.baseURL), !config.baseURL.isEmpty else {
                 throw ProviderError.notConfigured("Set a base URL for \(config.name).")
@@ -183,7 +192,7 @@ public enum ProviderFactory {
                 throw ProviderError.notConfigured("Set a base URL for \(config.name).")
             }
             return OpenAICompatibleProvider(displayName: config.name, baseURL: url, apiKey: apiKey)
-        case .copilot, .codex, .claudeCode:
+        case .copilot, .codex, .claudeCode, .pi:
             throw ProviderError.notConfigured("\(config.kind.title) requires macOS. Configure an OpenAI-compatible API endpoint in Settings.")
         }
         #endif

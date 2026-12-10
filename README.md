@@ -98,6 +98,7 @@ Documents autosave to `~/Documents/Margins/<Title>.margins`, which is JSON and i
 | **GitHub Copilot** (default) | `copilot --acp` (Agent Client Protocol over stdio) | `copilot` → `/login` |
 | **ChatGPT / Codex** | `codex exec --output-schema …` | `codex login` (ChatGPT plan) |
 | **Claude Code** | `claude -p --json-schema …` | `claude` → `/login` (Claude plan) |
+| **pi** | `pi -p --mode json …` ([pi coding agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)) | Providers and keys in `~/.pi/agent/models.json` (e.g. a LiteLLM proxy) |
 | **OpenAI-compatible** | HTTP `/v1/chat/completions` | API key (Keychain), or none for Ollama / LM Studio |
 
 Margins drives each vendor's own CLI, so your subscription is used exactly as the vendor intends. Margins never sees or stores those credentials.
@@ -106,7 +107,7 @@ Use the **Agent** menu in the toolbar or the matching chip above the composer to
 
 Why it works this way: [docs/03-model-providers.md](docs/03-model-providers.md).
 
-For **ChatGPT / Codex**, open the model menu and choose **Reasoning effort**: Default (inherit the Codex configuration), Low, Medium, High, Extra high, Max, or Ultra. Supported levels depend on your model and installed Codex version; use Default if an explicit level is rejected. The choice is saved per provider and applies to new edits, paragraph prompts, discussions, and refinements. Explicit effort appears beside the model in the toolbar. You can also change it in **Settings → Providers**. Other backends do not yet expose effort selection in Margins.
+For **ChatGPT / Codex** and **pi**, open the model menu and choose **Reasoning effort**: Default (inherit the CLI configuration), Low, Medium, High, Extra high, Max, or Ultra. Supported levels depend on your model and installed CLI version (pi maps Ultra to `max`); use Default if an explicit level is rejected. The choice is saved per provider and applies to new edits, paragraph prompts, discussions, and refinements. Explicit effort appears beside the model in the toolbar. You can also change it in **Settings → Providers**. Other backends do not yet expose effort selection in Margins.
 
 ### Agent tools
 

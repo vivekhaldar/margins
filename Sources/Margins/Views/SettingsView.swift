@@ -268,14 +268,14 @@ private struct ProviderDetail: View {
             }
             Section("Model") {
                 TextField("Default model", text: $config.model, prompt: Text("provider default"))
-                if config.kind == .codex {
+                if config.kind.supportsReasoningEffort {
                     Picker("Reasoning effort", selection: $config.reasoningEffort) {
-                        Text("Default (Codex configuration)").tag(nil as ReasoningEffort?)
+                        Text("Default (\(config.kind == .pi ? "pi" : "Codex") configuration)").tag(nil as ReasoningEffort?)
                         ForEach(ReasoningEffort.allCases) { effort in
                             Text(effort.title).tag(Optional(effort))
                         }
                     }
-                    Text("Available levels depend on the model and installed Codex version.")
+                    Text("Available levels depend on the model and installed CLI version.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
@@ -301,6 +301,7 @@ private struct ProviderDetail: View {
         case .copilot: return "Sign in once in Terminal with `copilot` → /login. Margins talks to it over ACP; every tool call goes through Margins' permission policy (Agent tools in the model menu), and Research mode asks you before commands or file writes."
         case .codex: return "Sign in once in Terminal with `codex login` (choose “Sign in with ChatGPT”). Runs in Codex's OS sandbox: read-only plus web search in Research mode, workspace-write with network in Full agent mode."
         case .claudeCode: return "Sign in once in Terminal with `claude` → /login using your Claude Pro/Max account. Research mode pre-approves only web and read tools; Full agent adds Bash, Write and Edit."
+        case .pi: return "Install with `npm install -g @earendil-works/pi-coding-agent`, then add providers and keys in ~/.pi/agent/models.json. pi has no sandbox or web tools: Research mode enables only read/grep/find/ls; Full agent adds bash, edit and write."
         case .openAICompatible: return ""  // no agent loop: always answers from the document only
         }
     }

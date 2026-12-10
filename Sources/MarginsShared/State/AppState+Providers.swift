@@ -106,7 +106,7 @@ public extension AppState {
     }
 
     func setReasoningEffort(_ effort: ReasoningEffort?, for id: UUID) {
-        guard let i = providers.firstIndex(where: { $0.id == id }), providers[i].kind == .codex else { return }
+        guard let i = providers.firstIndex(where: { $0.id == id }), providers[i].kind.supportsReasoningEffort else { return }
         providers[i].reasoningEffort = effort
     }
 

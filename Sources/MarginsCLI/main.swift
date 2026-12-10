@@ -3,7 +3,7 @@ import MarginsCore
 
 // Headless harness for exercising providers without the UI.
 //
-//   margins-cli models <copilot|codex|claude|openai> [--base-url URL]
+//   margins-cli models <copilot|codex|claude|pi|openai> [--base-url URL]
 //   margins-cli edit   <provider> [--model M] [--blocks blocks.json] [--tools off|research|full] "instruction"
 //   margins-cli edit   <provider> --blocks blocks.json --quote "selected text" "message"   (inline discussion)
 //   margins-cli edit   <provider> --tools full --project DIR "implement X"   (agent works in the author's project)
@@ -15,7 +15,7 @@ import MarginsCore
 
 func usage() -> Never {
     FileHandle.standardError.write(Data("""
-    usage: margins-cli models <copilot|codex|claude|openai> [--base-url URL]
+    usage: margins-cli models <copilot|codex|claude|pi|openai> [--base-url URL]
            margins-cli edit <provider> [--model M] [--blocks FILE] [--base-url URL] [--tools off|research|full] [--yes] [--quote TEXT] [--project DIR] "instruction"
 
     """.utf8))
@@ -47,6 +47,7 @@ switch providerName {
 case "copilot": kind = .copilot
 case "codex": kind = .codex
 case "claude": kind = .claudeCode
+case "pi": kind = .pi
 case "openai": kind = .openAICompatible
 default: usage()
 }

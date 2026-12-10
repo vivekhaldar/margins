@@ -99,14 +99,14 @@ struct AgentMenu: View {
 
     @ViewBuilder
     private var localControls: some View {
-        if let provider = state.activeProvider, provider.kind == .codex {
+        if let provider = state.activeProvider, provider.kind.supportsReasoningEffort {
             Menu("Reasoning effort: \(provider.reasoningEffort?.title ?? "Default")") {
-                Toggle("Default (Codex configuration)", isOn: effortSelection(provider, nil))
+                Toggle("Default (\(provider.kind == .pi ? "pi" : "Codex") configuration)", isOn: effortSelection(provider, nil))
                 ForEach(ReasoningEffort.allCases) { effort in
                     Toggle(effort.title, isOn: effortSelection(provider, effort))
                 }
                 Divider()
-                Text("Available levels depend on the model and installed Codex version.")
+                Text("Available levels depend on the model and installed CLI version.")
             }
         }
         Section("Agent tools") {
@@ -161,7 +161,7 @@ struct AgentMenu: View {
             model = String(model[model.index(after: open)..<model.index(before: model.endIndex)])
         }
         let label = "\(provider.name) · \(model.isEmpty ? "Default" : model)"
-        if !compact, provider.kind == .codex, let effort = provider.reasoningEffort {
+        if !compact, provider.kind.supportsReasoningEffort, let effort = provider.reasoningEffort {
             return "\(label) · \(effort.title)"
         }
         return label
