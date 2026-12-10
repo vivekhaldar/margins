@@ -77,6 +77,9 @@ jobs:
           plutil -p build/Margins.app/Contents/Info.plist | grep -q '"MarginsGoogleClientSecret"'
           codesign --verify --deep --strict build/Margins.app
 
+      - name: Smoke-launch packaged app
+        run: scripts/smoke-launch-app.sh build/Margins.app
+
       - name: Verify mounted DMG signature and assemble release assets
         env:
           VERSION: ${{ steps.meta.outputs.version }}

@@ -59,6 +59,16 @@ collect_changed_files() {
   done || true
 }
 
+echo "==> [check] no Bundle.module in Sources"
+# SwiftPM's generated Bundle.module traps when the resource bundle isn't at the .app root or the absolute
+# build-time path, so it crashes CI-built release apps (bundle lives in Contents/Resources). Use
+# EditorBridge.editorDirectory-style explicit lookup instead.
+if BUNDLE_MODULE_HITS="$(grep -rnE '^[^/]*Bundle\.module' Sources)"; then
+  printf '%s\n' "$BUNDLE_MODULE_HITS" >&2
+  echo "error: Bundle.module is banned in Sources (crashes packaged release builds)" >&2
+  exit 1
+fi
+
 echo "==> [check] slop-check.py (--${MODE})"
 python3 scripts/slop-check.py "--${MODE}"
 

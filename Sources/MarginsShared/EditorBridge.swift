@@ -45,17 +45,19 @@ public final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationD
         }
     }
 
-    /// Finds `Editor/` inside the SwiftPM resource bundle (`Bundle.module` first, then packaged `.app` locations).
+    /// Finds `Editor/` inside the SwiftPM resource bundle (packaged `.app`, `swift run`, or Xcode-embedded layouts).
+    /// Deliberately avoids `Bundle.module`: SwiftPM's generated accessor traps (rather than returning nil) when the
+    /// bundle isn't at `Bundle.main.bundleURL` or the absolute build-time path — which is the case for a CI-built
+    /// macOS app, whose bundle lives in `Contents/Resources`.
     public static var editorDirectory: URL? {
-        if let direct = Bundle.module.resourceURL?.appendingPathComponent("Editor"),
-           FileManager.default.fileExists(atPath: direct.appendingPathComponent("editor.html").path) {
-            return direct
-        }
         let bundleNames = ["Margins_MarginsShared.bundle", "Margins_Margins.bundle"]
+        let hostBundles = [Bundle.main, Bundle(for: EditorBridge.self)]
         var candidates: [URL] = []
         for name in bundleNames {
-            if let r = Bundle.main.resourceURL { candidates.append(r.appendingPathComponent(name)) }
-            candidates.append(Bundle.main.bundleURL.appendingPathComponent(name))
+            for host in hostBundles {
+                if let r = host.resourceURL { candidates.append(r.appendingPathComponent(name)) }
+                candidates.append(host.bundleURL.appendingPathComponent(name))
+            }
             if let exe = Bundle.main.executableURL { candidates.append(exe.deletingLastPathComponent().appendingPathComponent(name)) }
         }
         for c in candidates {
