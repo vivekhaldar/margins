@@ -42,7 +42,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          CHANGED="$(git diff --name-only "${BASE_SHA}...HEAD" -- 'Sources/*.swift' 'Sources/**/*.swift' 'Sources/Margins/Resources/Editor/*.js' || true)"
+          CHANGED="$(git diff --name-only "${BASE_SHA}...HEAD" -- 'Sources/*.swift' 'Sources/**/*.swift' 'Sources/MarginsShared/Resources/Editor/*.js' || true)"
           if [[ -z "$CHANGED" ]]; then
             echo "No production Swift or editor JS files changed; skipping desloppify ratchet."
             exit 0

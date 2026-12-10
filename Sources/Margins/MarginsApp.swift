@@ -1,9 +1,14 @@
 import AppKit
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 @main
 struct MarginsApp: App {
+    init() {
+        PlatformRuntime.services = MacPlatformServices.shared
+        PlatformRuntime.syncDocumentHost = DocumentWindows.shared
+    }
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @FocusedObject private var focusedState: AppState?
     @Environment(\.openWindow) private var openWindow

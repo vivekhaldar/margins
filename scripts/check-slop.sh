@@ -31,7 +31,7 @@ import json, sys
 
 # Known non-secret identifiers/test fixtures flagged by desloppify's secret-name heuristic.
 ALLOWED_SECURITY = {
-    ("Sources/Margins/SyncController.swift", "Hardcoded secret in variable 'clientSecretAccount'"),
+    ("Sources/MarginsShared/SyncController.swift", "Hardcoded secret in variable 'clientSecretAccount'"),
     ("Tests/MarginsSelfTest/OAuthAndWatcherTests.swift", "Hardcoded secret in variable 'clientSecret'"),
     ("Tests/MarginsSelfTest/OAuthAndWatcherTests.swift", "Hardcoded secret in variable 'newStartPageToken'"),
     ("Tests/MarginsSelfTest/AmpTests.swift", "Hardcoded secret in variable 'ampSecret'"),

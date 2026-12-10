@@ -23,16 +23,24 @@ public struct ProcessCloudCommandRunner: CloudCommandRunner {
     public init() {}
 
     public func locate(_ name: String) -> URL? {
+        #if os(macOS)
         BinaryLocator.locate(name)
+        #else
+        nil
+        #endif
     }
 
     public func run(
         _ executable: URL, arguments: [String], stdin: String?, cwd: URL?,
         environment: [String: String]?, onLine: (@Sendable (String) -> Void)?
     ) async throws -> ProcessResult {
+        #if os(macOS)
         try await ProcessRunner.run(
             executable, arguments: arguments, stdin: stdin, cwd: cwd, environment: environment, onLine: onLine
         )
+        #else
+        throw ProviderError.notConfigured("Local CLI commands are not available on this platform.")
+        #endif
     }
 }
 

@@ -133,12 +133,12 @@ fi
 if [[ ${#ESLINT_CMD[@]} -gt 0 ]]; then
   JS_FILES=()
   if [[ "$MODE" == "all" ]]; then
-    for f in Sources/Margins/Resources/Editor/*.js; do
+    for f in Sources/MarginsShared/Resources/Editor/*.js; do
       [[ -f "$f" ]] && JS_FILES+=("$f")
     done
   else
     while IFS= read -r f; do
-      [[ -n "$f" ]] && [[ "$f" == Sources/Margins/Resources/Editor/* ]] && JS_FILES+=("$f")
+      [[ -n "$f" ]] && [[ "$f" == Sources/MarginsShared/Resources/Editor/* ]] && JS_FILES+=("$f")
     done < <(collect_changed_files js)
   fi
   if [[ ${#JS_FILES[@]} -gt 0 ]]; then

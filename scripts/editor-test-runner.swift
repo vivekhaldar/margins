@@ -26,7 +26,7 @@ let editorDir: URL = {
     if ["concurrency", "diff", "typing"].contains(suite), let arg = suiteArgs.first, !arg.hasPrefix("--") {
         return URL(fileURLWithPath: arg, isDirectory: true)
     }
-    return root.appendingPathComponent("Sources/Margins/Resources/Editor", isDirectory: true)
+    return root.appendingPathComponent("Sources/MarginsShared/Resources/Editor", isDirectory: true)
 }()
 let editorHTML = editorDir.appendingPathComponent("editor.html")
 guard FileManager.default.fileExists(atPath: editorHTML.path) else {

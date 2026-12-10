@@ -158,7 +158,7 @@ func runThemeAndSourcesTests() {
 
 
     let bundledThemesDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Margins/Resources/Themes")
+        .appendingPathComponent("Sources/MarginsShared/Resources/Themes")
 
     test("theme JSON decode/encode round trip") {
         let theme = MarginsTheme.builtInDefault

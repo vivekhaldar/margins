@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 extension Notification.Name {
-    static let marginsInterruptibleAgentsChanged = Notification.Name("marginsInterruptibleAgentsChanged")
+    static let marginsOpenURL = Notification.Name("marginsOpenURL")
 }
 
 /// App-level coordinator for periodic GitHub release checks, user-approved downloads,

@@ -7,6 +7,7 @@ let root = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathCompon
 let outIcns = root.appendingPathComponent("assets/AppIcon.icns")
 let outPng = root.appendingPathComponent("assets/AppIcon.png")
 let outSiteIcon = root.appendingPathComponent("site/icon.png")
+let outIPadIcon = root.appendingPathComponent("MarginsIPad/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
 let fm = FileManager.default
 let temporary = fm.temporaryDirectory.appendingPathComponent("MarginsIcon-\(UUID().uuidString)")
 let iconset = temporary.appendingPathComponent("AppIcon.iconset")
@@ -125,6 +126,54 @@ func renderIcon(px: Int) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
+func renderIPadIcon(px: Int) -> Data {
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)
+    let ctx = CGContext(
+        data: nil,
+        width: px,
+        height: px,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo.rawValue
+    )!
+    let size = CGFloat(px)
+    let unit = size / 1024.0
+
+    ctx.translateBy(x: 0, y: size)
+    ctx.scaleBy(x: 1, y: -1)
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
+
+    let gradient = CGGradient(
+        colorsSpace: colorSpace,
+        colors: [rgb(0x2638FF), rgb(0x131EC2)] as CFArray,
+        locations: [0.0, 1.0]
+    )!
+    ctx.drawLinearGradient(
+        gradient,
+        start: CGPoint(x: size * 0.5, y: 0),
+        end: CGPoint(x: size * 0.5, y: size),
+        options: []
+    )
+
+    // Full-bleed M glyph matching assets/AppIcon.svg (iPadOS applies its own squircle mask).
+    ctx.saveGState()
+    let scale = (1024.0 / 200.0) * unit
+    ctx.translateBy(x: -20 * scale, y: -20 * scale)
+    ctx.scaleBy(x: scale, y: scale)
+    fillCapsule(ctx, x: 54, y: 60, w: 24, h: 120, r: 12, color: rgb(0xFF5A4E))
+    fillCapsule(ctx, x: 162, y: 60, w: 24, h: 120, r: 12, color: rgb(0xF1ECE2))
+    fillCapsule(ctx, x: 107, y: 55, w: 24, h: 90, r: 12, color: rgb(0xF1ECE2, alpha: 0.82), rotationDeg: -31.3, pivotX: 119, pivotY: 100)
+    fillCapsule(ctx, x: 143, y: 54, w: 24, h: 92, r: 12, color: rgb(0xD4FF3A), rotationDeg: 34.2, pivotX: 155, pivotY: 100)
+    ctx.restoreGState()
+
+    let cgImage = ctx.makeImage()!
+    let rep = NSBitmapImageRep(cgImage: cgImage)
+    return rep.representation(using: .png, properties: [:])!
+}
+
 try fm.createDirectory(at: iconset, withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: temporary) }
 for size in [16, 32, 128, 256, 512] {
@@ -133,6 +182,8 @@ for size in [16, 32, 128, 256, 512] {
 }
 try renderIcon(px: 1024).write(to: outPng)
 try renderIcon(px: 256).write(to: outSiteIcon)
+try fm.createDirectory(at: outIPadIcon.deletingLastPathComponent(), withIntermediateDirectories: true)
+try renderIPadIcon(px: 1024).write(to: outIPadIcon)
 
 let process = Process()
 process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
@@ -142,4 +193,4 @@ process.waitUntilExit()
 guard process.terminationStatus == 0 else {
     fatalError("iconutil failed with status \(process.terminationStatus)")
 }
-print("Wrote assets/AppIcon.png, assets/AppIcon.icns, and site/icon.png")
+print("Wrote assets/AppIcon.png, assets/AppIcon.icns, site/icon.png, and MarginsIPad AppIcon.png")

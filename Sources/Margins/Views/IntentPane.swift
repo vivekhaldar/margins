@@ -1,4 +1,5 @@
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 /// Left pane: the log of instructions (not a chat — each card is an *intent* whose result

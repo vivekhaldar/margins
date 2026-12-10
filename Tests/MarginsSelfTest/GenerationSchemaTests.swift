@@ -60,5 +60,30 @@ func runGenerationSchemaTests() {
         let array = GenerationRequest(system: "", prompt: "", outputSchema: "[]")
         check((try? OpenAICompatibleProvider.requestBody(malformed, model: "model")) == nil, "invalid schema JSON rejected")
         check((try? OpenAICompatibleProvider.requestBody(array, model: "model")) == nil, "nonobject schema rejected")
+        let jsonObjBody = try OpenAICompatibleProvider.requestBody(edit, model: "model", formatMode: .jsonObject)
+        check((jsonObjBody["response_format"] as? [String: String])?["type"] == "json_object",
+              "json_object fallback mode emits json_object response_format")
+        let unconstrainedBody = try OpenAICompatibleProvider.requestBody(edit, model: "model", formatMode: .unconstrained)
+        check(unconstrainedBody["response_format"] == nil, "unconstrained fallback mode omits response_format")
+        check(OpenAICompatibleProvider.isSchemaRejection(
+            statusCode: 400, data: Data(#"{"error":"json_schema strict mode is unsupported"}"#.utf8)),
+              "400 json_schema rejection detected for fallback")
+        check(!OpenAICompatibleProvider.isSchemaRejection(
+            statusCode: 401, data: Data(#"{"error":"invalid api key"}"#.utf8)),
+              "401 auth error does not trigger schema fallback")
+    }
+    test("GoogleOAuth iOS scheme and callback URL parsing") {
+        let cfg = GoogleOAuthConfig(clientID: "12345-abc.apps.googleusercontent.com")
+        check(cfg.reversedClientIDScheme == "com.googleusercontent.apps.12345-abc", "reversed client ID scheme")
+        check(cfg.iosRedirectURI == "com.googleusercontent.apps.12345-abc:/oauth2redirect", "iOS redirect URI")
+        let okURL = URL(string: "com.googleusercontent.apps.12345-abc:/oauth2redirect?state=st1&code=code123")!
+        check((try? GoogleOAuthClient.parseCallbackURL(okURL, expectedState: "st1").get()) == "code123",
+              "parseCallbackURL extracts code")
+        let badStateURL = URL(string: "com.googleusercontent.apps.12345-abc:/oauth2redirect?state=wrong&code=code123")!
+        if case .failure = GoogleOAuthClient.parseCallbackURL(badStateURL, expectedState: "st1") {
+            check(true, "parseCallbackURL rejects mismatched state")
+        } else {
+            check(false, "parseCallbackURL should reject mismatched state")
+        }
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 /// In-app library picker (`⌘O` when Google Drive sync is connected) backed by `sync-index.json`.

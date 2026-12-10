@@ -1,5 +1,6 @@
 import Foundation
 
+#if os(macOS)
 /// Finds CLI binaries. Apps launched from Finder get a minimal PATH, so we merge the
 /// user's login shell PATH with common install locations and fall back to a shell lookup.
 public enum BinaryLocator {
@@ -236,6 +237,7 @@ public enum BinaryLocator {
         return String(decoding: box.data, as: UTF8.self)
     }
 }
+#endif
 
 /// Splits a byte stream into newline-terminated lines across arbitrary read-chunk boundaries
 /// (NDJSON / streamed CLI output). Empty lines are dropped.
@@ -269,6 +271,7 @@ public struct ProcessResult: Sendable {
     public var stderr: String
 }
 
+#if os(macOS)
 public enum ProcessRunner {
     /// Run a process to completion, feeding `stdin`, collecting stdout/stderr concurrently.
     /// `onLine` (optional) receives each stdout line as it arrives, for streaming progress.
@@ -343,3 +346,4 @@ public enum ProcessRunner {
 }
 
 private final class DataBox: @unchecked Sendable { var data = Data() }
+#endif

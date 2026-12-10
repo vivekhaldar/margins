@@ -1,12 +1,21 @@
 import AppKit
 import MarginsCore
+import MarginsShared
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// Routes application events to windows without sharing their document or editor state.
 @MainActor
-final class DocumentWindows {
+final class DocumentWindows: SyncDocumentHost {
     static let shared = DocumentWindows()
+
+    func openSyncedDocument(at url: URL) { open(url) }
+
+    func reloadOpenDocumentIfNeeded(at url: URL) { reloadOpenWindowIfNeeded(at: url) }
+
+    func isFocused(documentURL url: URL) -> Bool {
+        NSApp.isActive && keyState?.fileURL.standardizedFileURL == url.standardizedFileURL
+    }
     lazy var settingsState = AppState()
     private var states: [ObjectIdentifier: AppState] = [:]
     private var windows: [ObjectIdentifier: NSWindow] = [:]

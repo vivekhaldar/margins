@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import MarginsCore
+import MarginsShared
 import UserNotifications
 
 /// Native macOS notification delivery via `UNUserNotificationCenter`, guarded for bundled `.app` runs.
@@ -114,53 +115,5 @@ private final class UserNotificationDelivery: AgentNotificationDelivery {
             }
             if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
         }
-    }
-}
-
-extension AppState {
-    var isDocumentWindowFocused: Bool {
-        NSApp.isActive && DocumentWindows.shared.keyState === self
-    }
-
-    func prepareAgentNotifications() {
-        AgentNotifications.shared.requestAuthorizationIfNeeded()
-    }
-
-    func notifyAgentRunFinished(step: Int, run: AnnotationRun?, failed: Bool, cancelled: Bool) {
-        let intent = doc.intents.first { $0.kind == .instruction && $0.step == step }
-        let wasCancelled = cancelled || intent?.error == "Stopped." || (run?.notes.contains("Stopped.") ?? false)
-        let outcome: AgentNotificationOutcome
-        if failed {
-            let errorMessage = intent?.error ?? run?.notes.last ?? "The agent run failed."
-            outcome = .failed(error: errorMessage)
-        } else {
-            let hasEdits = intent?.status == .pending || run?.status == "pending"
-            let summary = !(run?.summary.isEmpty ?? true) ? (run?.summary ?? "") : (intent?.summary ?? "")
-            let slug = doc.versions.last?.slug ?? ""
-            let reply = intent?.reply ?? ""
-            outcome = .completed(hasEdits: hasEdits, summary: summary, slug: slug, reply: reply)
-        }
-        AgentNotifications.shared.coordinator.notify(
-            documentURL: fileURL,
-            step: step,
-            intentID: intent?.id,
-            threadID: intent?.thread,
-            outcome: outcome,
-            wasCancelled: wasCancelled,
-            isDocumentFocused: isDocumentWindowFocused
-        )
-    }
-
-    func notifyAgentPermissionNeeded(step: Int, request: PermissionRequest) {
-        let intent = doc.intents.first { $0.kind == .instruction && $0.step == step }
-        AgentNotifications.shared.coordinator.notify(
-            documentURL: fileURL,
-            step: step,
-            intentID: intent?.id,
-            threadID: intent?.thread,
-            outcome: .permissionNeeded(title: request.title, detail: request.detail),
-            wasCancelled: false,
-            isDocumentFocused: isDocumentWindowFocused
-        )
     }
 }

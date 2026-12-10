@@ -1,4 +1,5 @@
 import MarginsCore
+import MarginsShared
 import SwiftUI
 
 struct AgentMenu: View {

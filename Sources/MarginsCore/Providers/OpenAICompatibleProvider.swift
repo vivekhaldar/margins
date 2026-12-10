@@ -33,15 +33,51 @@ public final class OpenAICompatibleProvider: ModelProvider {
         return list.compactMap { ($0["id"] as? String).map { ModelInfo(id: $0) } }.sorted { $0.id < $1.id }
     }
 
+    public enum ResponseFormatMode: Sendable, Equatable {
+        case strictJSONSchema
+        case jsonObject
+        case unconstrained
+    }
+
     public func generate(_ request: GenerationRequest) async throws -> String {
         guard let model = request.model, !model.isEmpty else {
             throw ProviderError.notConfigured("Choose a model for \(displayName).")
         }
+        let modes: [ResponseFormatMode] = request.outputSchema == nil
+            ? [.unconstrained]
+            : [.strictJSONSchema, .jsonObject, .unconstrained]
+        var lastError: Error?
+        for (index, mode) in modes.enumerated() {
+            do {
+                return try await sendCompletion(request, model: model, formatMode: mode)
+            } catch let error as SchemaRejectionError {
+                lastError = error.underlying
+                if index == modes.count - 1 { throw error.underlying }
+            }
+        }
+        throw lastError ?? ProviderError.protocolError("\(displayName) returned no response.")
+    }
+
+    private struct SchemaRejectionError: Error {
+        let underlying: ProviderError
+    }
+
+    private func sendCompletion(
+        _ request: GenerationRequest, model: String, formatMode: ResponseFormatMode
+    ) async throws -> String {
         var r = req("chat/completions")
         r.httpMethod = "POST"
-        r.httpBody = try JSONSerialization.data(withJSONObject: Self.requestBody(request, model: model))
+        r.httpBody = try JSONSerialization.data(withJSONObject: Self.requestBody(request, model: model, formatMode: formatMode))
         let (data, resp) = try await session.data(for: r)
-        try check(resp, data)
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            let err = ProviderError.protocolError(
+                "\(displayName) HTTP \(h.statusCode): \(String(decoding: data.prefix(400), as: UTF8.self))"
+            )
+            if formatMode != .unconstrained, Self.isSchemaRejection(statusCode: h.statusCode, data: data) {
+                throw SchemaRejectionError(underlying: err)
+            }
+            throw err
+        }
         let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let choices = obj?["choices"] as? [[String: Any]],
               let msg = choices.first?["message"] as? [String: Any],
@@ -51,18 +87,36 @@ public final class OpenAICompatibleProvider: ModelProvider {
         return content
     }
 
-    static func requestBody(_ request: GenerationRequest, model: String) throws -> [String: Any] {
+    static func isSchemaRejection(statusCode: Int, data: Data) -> Bool {
+        guard statusCode == 400 || statusCode == 422 else { return false }
+        let text = String(decoding: data.prefix(800), as: UTF8.self).lowercased()
+        let hints = ["response_format", "json_schema", "json_object", "strict", "structured output", "unsupported"]
+        return hints.contains { text.contains($0) }
+    }
+
+    static func requestBody(
+        _ request: GenerationRequest, model: String, formatMode: ResponseFormatMode = .strictJSONSchema
+    ) throws -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
             "messages": [["role": "system", "content": request.system],
                          ["role": "user", "content": request.prompt]],
         ]
         if let json = request.outputSchema {
-            guard let schema = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
-                throw ProviderError.protocolError("Output schema must be a JSON object.")
+            switch formatMode {
+            case .strictJSONSchema:
+                guard let schema = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+                    throw ProviderError.protocolError("Output schema must be a JSON object.")
+                }
+                body["response_format"] = [
+                    "type": "json_schema",
+                    "json_schema": ["name": request.outputSchemaName, "strict": true, "schema": schema],
+                ]
+            case .jsonObject:
+                body["response_format"] = ["type": "json_object"]
+            case .unconstrained:
+                break
             }
-            body["response_format"] = ["type": "json_schema",
-                                      "json_schema": ["name": request.outputSchemaName, "strict": true, "schema": schema]]
         }
         return body
     }
