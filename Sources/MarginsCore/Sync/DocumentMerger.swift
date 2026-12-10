@@ -43,6 +43,7 @@ public enum DocumentMerger {
         merged.nextStep = max(local.nextStep, remote.nextStep)
         merged.annotations = mergeAnnotations(local: local.annotations, remote: remote.annotations)
         if merged.projectFolder == nil { merged.projectFolder = remote.projectFolder }
+        merged.compact()
 
         return MergeResult(
             mergedDocument: merged,
@@ -192,7 +193,7 @@ public enum DocumentMerger {
         if maxRev > 0 {
             fields["revision"] = .number(Double(maxRev))
         }
-        return DocumentAnnotations(fields: fields)
+        return DocumentAnnotations(fields: fields).compacted()
     }
 
     private static func extractArray(_ value: AnnotationValue?) -> [AnnotationValue] {

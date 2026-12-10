@@ -58,8 +58,8 @@ public extension AppState {
                 await editor.flushForSave()
                 if let snapshot = await editor.snapshot() {
                     doc.html = doc.internalizeImages(snapshot.html)
-                    doc.annotations = snapshot.annotations
                     mergeAnnotationRuns(snapshot.annotations)
+                    doc.annotations = snapshot.annotations.strippingRuns()
                 }
             }
             var incoming: MarginsDocument? = captured
@@ -93,6 +93,7 @@ public extension AppState {
         previewing = nil
         saveTask?.cancel()
         saveTask = nil
+        saveWriteGeneration += 1
         externalConflictHunks = []
         reloadGuard.resetForDocumentSwitch()
         reloadGuard.lastLoadedDocument = incoming

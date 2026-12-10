@@ -28,6 +28,12 @@ func runSemanticZoomTests() {
         check(SemanticZoom.liveWordCount(in: "<p>你好 café 42</p>") == 3, "Unicode prose and numbers")
         check(SemanticZoom.liveWordCount(in: "") == 0, "empty source")
         check(SemanticZoom.liveWordCount(in: "<p>bad <") == 1, "malformed source falls back to counting prose words")
+        check(SemanticZoom.liveWordCount(in: "<p>keep</p><script>ignored()</script><pre>code words</pre><p>bad <") == 2,
+              "malformed fallback strips script and pre blocks with cached regexes")
+        check(SemanticZoomHTMLParser.decodeEntities("plain text without ampersand") == "plain text without ampersand",
+              "fast-path entity decode skips regex when no ampersand present")
+        check(SemanticZoomHTMLParser.decodeEntities("A &amp; B &#39;c&#x2019; d&nbsp;e") == "A & B 'c\u{2019} d e",
+              "cached entity regex decodes named, decimal, and hex entities")
         check(SemanticZoom.liveWordCount(in: "<p>keep</p><svg viewBox=\"0 0 10 10\"><title>ignored</title><text>diagram</text></svg>") == 1,
               "inline SVG text excluded from live prose count")
         check(SemanticZoom.documentHash(for: "") ==

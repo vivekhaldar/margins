@@ -5,7 +5,29 @@ public extension AppState {
     var canSemanticZoom: Bool { semanticZoomSourceWordCount >= 200 && !busy && lastLocalProvider != nil }
 
     func refreshSemanticZoomWordCount() {
+        semanticZoomWordCountTask?.cancel()
+        semanticZoomWordCountTask = nil
         semanticZoomSourceWordCount = SemanticZoom.liveWordCount(in: doc.html)
+    }
+
+    func scheduleSemanticZoomWordCountRefresh() {
+        semanticZoomWordCountTask?.cancel()
+        let html = doc.html
+        if html.isEmpty {
+            semanticZoomWordCountTask = nil
+            semanticZoomSourceWordCount = 0
+            return
+        }
+        semanticZoomWordCountTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            let count = await Task.detached(priority: .utility) {
+                SemanticZoom.liveWordCount(in: html)
+            }.value
+            guard !Task.isCancelled, let self, self.doc.html == html else { return }
+            self.semanticZoomSourceWordCount = count
+            self.semanticZoomWordCountTask = nil
+        }
     }
 
     func stepSemanticZoom(shorter: Bool) {

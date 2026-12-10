@@ -58,20 +58,88 @@ public struct MarginsDocument: Codable, Equatable, Sendable {
                                   annotations: DocumentAnnotations? = nil,
                                   at date: Date = Date()) -> Version {
         self.html = html
-        if let annotations { self.annotations = annotations }
+        if let annotations { self.annotations = annotations.strippingRuns() }
         let v = Version(number: (versions.last?.number ?? 0) + 1, html: html, slug: slug,
-                        author: author, detail: detail, createdAt: date,
-                        annotations: self.annotations, annotationRuns: annotationRuns)
+                        author: author, detail: detail, createdAt: date)
         versions.append(v)
         return v
     }
 
+    public static let compactEncodingThreshold = 64 * 1024
+
+    /// Larger documents drop `.prettyPrinted` (while keeping `.sortedKeys` for deterministic
+    /// sync hashing) to cut on-disk JSON size by ~30% and speed up serialization.
+    public var prefersCompactEncoding: Bool {
+        if html.utf8.count >= Self.compactEncodingThreshold { return true }
+        if versions.count > 20 || intents.count > 40 || annotationRuns.count > 20 { return true }
+        var totalVersionHTML = 0
+        for version in versions {
+            totalVersionHTML += version.html.utf8.count
+            if totalVersionHTML >= Self.compactEncodingThreshold { return true }
+        }
+        return false
+    }
+
+    /// Strips duplicated per-version `annotations`/`annotationRuns`, removes duplicated
+    /// `annotations.runs` (preserving any unseen runs on `self.annotationRuns`), and
+    /// coalesces adjacent identical provenance spans. Returns `true` if anything changed.
+    @discardableResult
+    public mutating func compact() -> Bool {
+        var changed = false
+        var knownRunIDs = Set(annotationRuns.map(\.id))
+
+        for index in versions.indices {
+            if !versions[index].annotationRuns.isEmpty {
+                for run in versions[index].annotationRuns where knownRunIDs.insert(run.id).inserted {
+                    annotationRuns.append(run)
+                }
+                versions[index].annotationRuns = []
+                changed = true
+            }
+            if !versions[index].annotations.fields.isEmpty {
+                versions[index].annotations = DocumentAnnotations()
+                changed = true
+            }
+        }
+
+        if case .array(let embeddedRuns) = annotations.fields["runs"], !embeddedRuns.isEmpty {
+            let recovered = Self.decodeEmbeddedRuns(embeddedRuns)
+            for run in recovered where knownRunIDs.insert(run.id).inserted {
+                annotationRuns.append(run)
+            }
+        }
+
+        let compactedAnnotations = annotations.compacted()
+        if compactedAnnotations != annotations {
+            annotations = compactedAnnotations
+            changed = true
+        }
+        return changed
+    }
+
+    private static func decodeEmbeddedRuns(_ records: [AnnotationValue]) -> [AnnotationRun] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            let fractional = ISO8601DateFormatter()
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date }
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid annotation date"))
+        }
+        let encoder = JSONEncoder()
+        return records.compactMap { record in
+            guard let data = try? encoder.encode(record) else { return nil }
+            return try? decoder.decode(AnnotationRun.self, from: data)
+        }
+    }
+
     public func encoded() throws -> Data {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        enc.dateEncodingStrategy = .iso8601
         var document = self
         document.format = max(document.format, Self.currentFormat)
+        document.compact()
+        let enc = JSONEncoder()
+        enc.outputFormatting = document.prefersCompactEncoding ? [.sortedKeys] : [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
         return try enc.encode(document)
     }
 
@@ -254,5 +322,18 @@ public struct Version: Codable, Equatable, Identifiable, Sendable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         annotations = try c.decodeIfPresent(DocumentAnnotations.self, forKey: .annotations) ?? DocumentAnnotations()
         annotationRuns = try c.decodeIfPresent([AnnotationRun].self, forKey: .annotationRuns) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(number, forKey: .number)
+        try c.encode(html, forKey: .html)
+        try c.encode(slug, forKey: .slug)
+        try c.encode(author, forKey: .author)
+        try c.encode(detail, forKey: .detail)
+        try c.encode(createdAt, forKey: .createdAt)
+        if !annotations.fields.isEmpty { try c.encode(annotations, forKey: .annotations) }
+        if !annotationRuns.isEmpty { try c.encode(annotationRuns, forKey: .annotationRuns) }
     }
 }

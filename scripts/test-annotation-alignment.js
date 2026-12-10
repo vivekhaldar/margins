@@ -57,4 +57,28 @@ assert.ok(performance.now() - started < 3000, 'many distributed edits have a bou
 assert.ok(bounded.preserved > huge.length * .5, 'fallback retains substantial confidently unchanged text');
 started = performance.now(); verify('a'.repeat(200000), 'b'.repeat(200000));
 assert.ok(performance.now() - started < 1500, 'unrelated large inputs do not trigger quadratic work');
-console.log(`PASS ${checks} attribution alignment cases (randomized LCS, Unicode, split/delete, and large-document bounds).`);
+
+// Span coalescing checks (adjacent/overlapping identical-origin spans merge; distinct origins/blocks stay separate).
+const {coalesceSpans} = align;
+const coalesced = coalesceSpans([
+  {id: '1', blockId: 'b1', start: 0, end: 1, origin: 'uncertain'},
+  {id: '2', blockId: 'b1', start: 1, end: 2, origin: 'uncertain', runId: null},
+  {id: '3', blockId: 'b1', start: 2, end: 5, origin: 'uncertain', runId: ''},
+  {id: '4', blockId: 'b1', start: 5, end: 9, origin: 'agent', runId: 'r1'},
+  {id: '5', blockId: 'b1', start: 7, end: 12, origin: 'agent', runId: 'r1'},
+  {id: '6', blockId: 'b1', start: 12, end: 15, origin: 'agent', runId: 'r2'},
+  {id: '7', blockId: 'b1', start: 15, end: 15, origin: 'author'},
+  {id: '8', blockId: 'b2', start: 0, end: 4, origin: 'uncertain'},
+]);
+assert.equal(coalesced.length, 4, 'coalesces adjacent/overlapping identical spans and drops zero-length spans');
+assert.deepEqual(
+  Array.from(coalesced, s => [s.blockId, s.start, s.end, s.origin, s.runId || '']),
+  [
+    ['b1', 0, 5, 'uncertain', ''],
+    ['b1', 5, 12, 'agent', 'r1'],
+    ['b1', 12, 15, 'agent', 'r2'],
+    ['b2', 0, 4, 'uncertain', ''],
+  ]
+);
+checks++;
+console.log(`PASS ${checks} attribution alignment cases (randomized LCS, Unicode, split/delete, span coalescing, and large-document bounds).`);

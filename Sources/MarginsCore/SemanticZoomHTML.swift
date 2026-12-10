@@ -285,14 +285,18 @@ enum SemanticZoomHTMLParser {
         char.isASCII && (char.isLetter || char.isNumber || ["-", "_", ":"].contains(char))
     }
 
+    private static let namedEntities: [String: String] = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " "
+    ]
+    private static let entityRegex = try? NSRegularExpression(pattern: #"&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);"#)
+
     static func decodeEntities(_ text: String) -> String {
-        let named: [String: String] = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " "]
-        guard let regex = try? NSRegularExpression(pattern: #"&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);"#) else { return text }
+        guard text.contains("&"), let regex = entityRegex else { return text }
         var output = text
         let ns = text as NSString
         for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
             let name = ns.substring(with: match.range(at: 1))
-            var replacement = named[name]
+            var replacement = namedEntities[name]
             if name.hasPrefix("#") {
                 let hex = name.hasPrefix("#x")
                 if let number = UInt32(name.dropFirst(hex ? 2 : 1), radix: hex ? 16 : 10),

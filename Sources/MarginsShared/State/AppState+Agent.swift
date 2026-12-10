@@ -191,7 +191,7 @@ public extension AppState {
     private func pushThreads() async {
         await editor.ready()
         let session = documentSessionID
-        let runs = previewing?.annotationRuns ?? doc.annotationRuns
+        let runs = (previewing?.annotationRuns.isEmpty == false ? previewing?.annotationRuns : nil) ?? doc.annotationRuns
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.sortedKeys]

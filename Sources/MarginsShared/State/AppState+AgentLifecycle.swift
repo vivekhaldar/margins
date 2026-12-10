@@ -186,7 +186,7 @@ public extension AppState {
     func captureAnnotations(in body: [String: Any]) -> DocumentAnnotations? {
         guard let annotations = EditorBridge.annotations(in: body) else { return nil }
         mergeAnnotationRuns(annotations)
-        return annotations
+        return annotations.strippingRuns()
     }
 
     func cancelDocumentRuns() {

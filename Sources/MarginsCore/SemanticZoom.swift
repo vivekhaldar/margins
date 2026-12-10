@@ -37,27 +37,48 @@ public enum SemanticZoom {
         SHA256.hash(data: Data(canonicalHTML.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    private static let tagStripRegex = try? NSRegularExpression(pattern: #"<[^>]*>"#)
+    private static let wordRegex = try? NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*"#)
+    private static let fallbackBlockRegex = try? NSRegularExpression(
+        pattern: #"<(script|style|pre|table|figure|svg|del)\b[^>]*>[\s\S]*?</\1\s*>"#,
+        options: [.caseInsensitive]
+    )
+    private static let fallbackTagRegex = try? NSRegularExpression(pattern: #"<[^>]*>?"#)
+
     public static func liveWordCount(in html: String) -> Int {
+        guard !html.isEmpty else { return 0 }
         let prose: String
         if let parsed = liveHTMLOrNil(html, proseOnly: true) {
             prose = parsed
         } else {
             prose = fallbackProseText(html)
         }
-        let text = prose.replacingOccurrences(of: #"<[^>]*>"#, with: " ", options: .regularExpression)
+        let text: String
+        if let tagStripRegex {
+            text = tagStripRegex.stringByReplacingMatches(
+                in: prose, range: NSRange(prose.startIndex..., in: prose), withTemplate: " "
+            )
+        } else {
+            text = prose
+        }
         let decoded = SemanticZoomHTMLParser.decodeEntities(text)
-        let pattern = #"[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return 0 }
-        return regex.numberOfMatches(in: decoded, range: NSRange(decoded.startIndex..., in: decoded))
+        guard let wordRegex else { return 0 }
+        return wordRegex.numberOfMatches(in: decoded, range: NSRange(decoded.startIndex..., in: decoded))
     }
 
     private static func fallbackProseText(_ html: String) -> String {
-        let strippedBlocks = html.replacingOccurrences(
-            of: #"<(script|style|pre|table|figure|svg|del)\b[^>]*>[\s\S]*?</\1\s*>"#,
-            with: " ",
-            options: [.regularExpression, .caseInsensitive]
+        let strippedBlocks: String
+        if let fallbackBlockRegex {
+            strippedBlocks = fallbackBlockRegex.stringByReplacingMatches(
+                in: html, range: NSRange(html.startIndex..., in: html), withTemplate: " "
+            )
+        } else {
+            strippedBlocks = html
+        }
+        guard let fallbackTagRegex else { return strippedBlocks }
+        return fallbackTagRegex.stringByReplacingMatches(
+            in: strippedBlocks, range: NSRange(strippedBlocks.startIndex..., in: strippedBlocks), withTemplate: " "
         )
-        return strippedBlocks.replacingOccurrences(of: #"<[^>]*>?"#, with: " ", options: .regularExpression)
     }
 
     static func liveHTML(_ html: String, proseOnly: Bool = false) -> String {

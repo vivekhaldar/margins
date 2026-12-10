@@ -101,8 +101,9 @@ public extension AppState {
     }
 
     private func handleShowIntentMessage(_ body: [String: Any]) {
+        let activeRuns = (previewing?.annotationRuns.isEmpty == false ? previewing?.annotationRuns : nil) ?? doc.annotationRuns
         let run = (body["runId"] as? String).flatMap(UUID.init(uuidString:)).flatMap { id in
-            (previewing?.annotationRuns ?? doc.annotationRuns).first { $0.id == id }
+            activeRuns.first { $0.id == id }
         }
         let id = run?.intentId ?? (body["intentId"] as? String).flatMap(UUID.init(uuidString:))
         if let intent = doc.intents.first(where: {
@@ -120,12 +121,14 @@ public extension AppState {
         cancelSemanticZoom()
         previewing = v
         let session = documentSessionID
+        let annotations = v.annotations.fields.isEmpty ? doc.annotations : v.annotations
+        let runs = v.annotationRuns.isEmpty ? doc.annotationRuns : v.annotationRuns
         Task {
             guard documentSessionID == session else { return }
             await editor.clearSemanticZoom()
-            await editor.preview(v.html, annotations: v.annotations)
+            await editor.preview(v.html, annotations: annotations)
             guard documentSessionID == session else { return }
-            await editor.setAnnotationRuns(v.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
+            await editor.setAnnotationRuns(runs, availableIntentIDs: Set(doc.intents.map(\.id)))
         }
     }
 
@@ -151,7 +154,8 @@ public extension AppState {
             saveNow()
             let installedSession = documentSessionID
             reloadGuard.resetForDocumentSwitch()
-            await editor.load(v.html, annotations: v.annotations, session: installedSession.uuidString.lowercased())
+            let annotations = v.annotations.fields.isEmpty ? doc.annotations : v.annotations
+            await editor.load(v.html, annotations: annotations, session: installedSession.uuidString.lowercased())
             guard documentSessionID == installedSession else { return }
             // Keep every historical run resolvable after a restore; current ranges refer only
             // to the restored snapshot. The snapshot's own inspector metadata stays immutable.
@@ -159,7 +163,7 @@ public extension AppState {
             let snapshot = await editor.snapshot()
             guard documentSessionID == installedSession else { return }
             doc.snapshot(html: snapshot?.html ?? v.html, slug: "restored v\(v.number)", author: .you, detail: v.slug,
-                         annotations: snapshot?.annotations ?? v.annotations)
+                         annotations: snapshot?.annotations ?? annotations)
             await editor.setAnnotationRuns(doc.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
             scheduleSave()
         }
@@ -232,6 +236,7 @@ public extension AppState {
             let loaded = try readDocument(at: url)
             var d = loaded.document
             d.pruneAssets()
+            let compactedOnOpen = d.compact()
             cancelDocumentRuns()
             let session = documentSessionID
             let replace = { (document: MarginsDocument) in
@@ -239,7 +244,8 @@ public extension AppState {
                 self.cancelDocumentRuns()
                 self.saveNow()
                 self.reloadGuard.resetForDocumentSwitch()
-                let incoming = reopeningCurrent ? ((try? self.readDocument(at: url).document) ?? document) : document
+                var incoming = reopeningCurrent ? ((try? self.readDocument(at: url).document) ?? document) : document
+                let compactedIncoming = incoming.compact()
                 self.doc = incoming
                 self.projectFolderStore.migrateIfNeeded(docID: incoming.id, legacyFolder: incoming.projectFolder)
                 self.projectFolderRevision += 1
@@ -254,7 +260,7 @@ public extension AppState {
                 let installedSession = self.documentSessionID
                 Task { await self.loadEditorDocument(session: installedSession) }
                 if !incoming.versions.isEmpty { self.writeMarkdown() }
-                if loaded.needsIDSave { self.scheduleSave() }
+                if loaded.needsIDSave || compactedOnOpen || compactedIncoming { self.scheduleSave() }
             }
             if editor.isReadyForSnapshot {
                 Task {
@@ -287,10 +293,11 @@ public extension AppState {
         await editor.load(html, annotations: annotations, session: session.uuidString.lowercased())
         guard documentSessionID == session else { return }
         if let snapshot = await editor.snapshot(), documentSessionID == session {
-            let changed = snapshot.html != doc.html || snapshot.annotations != doc.annotations
-            doc.html = snapshot.html
-            doc.annotations = snapshot.annotations
             mergeAnnotationRuns(snapshot.annotations)
+            let stripped = snapshot.annotations.strippingRuns()
+            let changed = snapshot.html != doc.html || stripped != doc.annotations
+            doc.html = snapshot.html
+            doc.annotations = stripped
             if !html.isEmpty, changed { scheduleSave() }
         }
         await editor.setAnnotationRuns(doc.annotationRuns, availableIntentIDs: Set(doc.intents.map(\.id)))
@@ -309,17 +316,14 @@ public extension AppState {
             if let snapshot = await editor.snapshot(), documentSessionID == session {
                 let html = doc.internalizeImages(snapshot.html)
                 mergeAnnotationRuns(snapshot.annotations)
-                var currentFields = doc.annotations.fields
-                var snapshotFields = snapshot.annotations.fields
-                currentFields.removeValue(forKey: "runs")
-                snapshotFields.removeValue(forKey: "runs")
-                if html != doc.html || snapshotFields != currentFields {
-                    doc.snapshot(html: html, slug: "saved edits", author: .you, annotations: snapshot.annotations)
-                } else { doc.annotations = snapshot.annotations }
+                let stripped = snapshot.annotations.strippingRuns()
+                if html != doc.html || stripped != doc.annotations {
+                    doc.snapshot(html: html, slug: "saved edits", author: .you, annotations: stripped)
+                } else { doc.annotations = stripped }
             }
         }
         guard documentSessionID == session else { return }
-        saveNow(includeEmpty: includeEmpty)
+        await saveAsync(includeEmpty: includeEmpty)
     }
 
     func exportableHTMLDocument() async -> String {
@@ -339,15 +343,12 @@ public extension AppState {
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
-            self?.saveNow()
+            await self?.saveAsync()
         }
     }
 
-    func saveNow(includeEmpty: Bool = false) {
-        saveTask?.cancel()
-        saveTask = nil
-        reloadGuard.hasPendingSave = false
-        guard includeEmpty || !doc.versions.isEmpty || !doc.intents.isEmpty else { return }
+    private func prepareForSave(includeEmpty: Bool) -> (snapshot: MarginsDocument, url: URL, watcher: FileChangeWatcher?)? {
+        guard includeEmpty || !doc.versions.isEmpty || !doc.intents.isEmpty else { return nil }
         // Name untitled docs after their title once they have one.
         if isUntitledURL(fileURL), doc.title != "Untitled" {
             let safe = doc.title.replacingOccurrences(of: "[/:\\\\]", with: "-", options: .regularExpression).prefix(80)
@@ -358,13 +359,61 @@ public extension AppState {
             fileURL = newURL
             startWatchingCurrentFile()
         }
+        return (doc, fileURL, fileWatcher)
+    }
+
+    func saveAsync(includeEmpty: Bool = false) async {
+        saveTask?.cancel()
+        saveTask = nil
+        saveWriteGeneration += 1
+        let generation = saveWriteGeneration
+        guard let target = prepareForSave(includeEmpty: includeEmpty) else {
+            if saveTask == nil && saveWriteGeneration == generation { reloadGuard.hasPendingSave = false }
+            return
+        }
+        reloadGuard.hasPendingSave = true
+        let queue = saveIOQueue
+        let result: Result<Void, Error> = await withCheckedContinuation { continuation in
+            queue.async {
+                do {
+                    let encoded = try target.snapshot.encoded()
+                    target.watcher?.markSelfWrite(encoded)
+                    try encoded.write(to: target.url, options: .atomic)
+                    continuation.resume(returning: .success(()))
+                } catch {
+                    continuation.resume(returning: .failure(error))
+                }
+            }
+        }
+        if saveTask == nil && saveWriteGeneration == generation { reloadGuard.hasPendingSave = false }
+        switch result {
+        case .success:
+            if saveWriteGeneration == generation && fileURL.standardizedFileURL == target.url.standardizedFileURL {
+                reloadGuard.lastLoadedDocument = target.snapshot
+                defaults.set(target.url, forKey: "lastDocument")
+                writeMarkdown()
+            }
+            SyncController.shared.schedulePush(for: target.url)
+        case .failure(let error):
+            lastError = "Couldn't save: \(error.localizedDescription)"
+        }
+    }
+
+    func saveNow(includeEmpty: Bool = false) {
+        saveTask?.cancel()
+        saveTask = nil
+        saveWriteGeneration += 1
+        reloadGuard.hasPendingSave = false
+        guard let target = prepareForSave(includeEmpty: includeEmpty) else { return }
         do {
-            let encoded = try doc.encoded()
-            fileWatcher?.markSelfWrite(encoded)
-            try encoded.write(to: fileURL, options: .atomic)
-            reloadGuard.lastLoadedDocument = doc
-            defaults.set(fileURL, forKey: "lastDocument")
-            SyncController.shared.schedulePush(for: fileURL)
+            try saveIOQueue.sync {
+                let encoded = try target.snapshot.encoded()
+                target.watcher?.markSelfWrite(encoded)
+                try encoded.write(to: target.url, options: .atomic)
+            }
+            reloadGuard.lastLoadedDocument = target.snapshot
+            defaults.set(target.url, forKey: "lastDocument")
+            SyncController.shared.schedulePush(for: target.url)
         } catch {
             lastError = "Couldn't save: \(error.localizedDescription)"
             return

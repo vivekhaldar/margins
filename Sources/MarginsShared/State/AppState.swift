@@ -31,7 +31,12 @@ public struct PendingInfo: Equatable {
 
 @MainActor
 public final class AppState: ObservableObject {
-    @Published public var doc = MarginsDocument() { didSet { scheduleThreads(); refreshSemanticZoomWordCount() } }
+    @Published public var doc = MarginsDocument() {
+        didSet {
+            scheduleThreads()
+            if doc.html != oldValue.html { scheduleSemanticZoomWordCountRefresh() }
+        }
+    }
     @Published public var fileURL: URL
     @Published public var pending = PendingInfo() { didSet { scheduleThreads() } }
     @Published public var inFlight = 0 { didSet { if inFlight != oldValue { notifyInterruptibleAgentsChanged() } } }
@@ -76,6 +81,7 @@ public final class AppState: ObservableObject {
     @Published public var semanticZoomStatus: String?
     @Published public var semanticZoomHTML: String?
     public var semanticZoomTask: Task<Void, Never>?
+    public var semanticZoomWordCountTask: Task<Void, Never>?
     public var semanticZoomRequestID = UUID()
     public var semanticZoomAnchorHeading: String?
     public var semanticZoomCache = SemanticZoomCache()
@@ -136,6 +142,8 @@ public final class AppState: ObservableObject {
     public var instances: [UUID: (config: ProviderConfig, provider: ModelProvider)] = [:]
     public let defaults: UserDefaults
     public var saveTask: Task<Void, Never>?
+    public let saveIOQueue = DispatchQueue(label: "com.vivekhaldar.margins.save", qos: .utility)
+    public var saveWriteGeneration = 0
     public var reloadGuard = ExternalReloadGuard() {
         didSet {
             if pendingExternalChangeURL != reloadGuard.pendingExternalURL {
@@ -278,6 +286,7 @@ public final class AppState: ObservableObject {
 
     deinit {
         semanticZoomTask?.cancel()
+        semanticZoomWordCountTask?.cancel()
         fileWatcher?.stop()
         if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
         if let projectFolderObserver { NotificationCenter.default.removeObserver(projectFolderObserver) }

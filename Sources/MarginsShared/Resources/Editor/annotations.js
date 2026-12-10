@@ -10,9 +10,9 @@
   const key = value => value.blockId + ':' + (value.side || 'live');
   const endpoint = (record, offset) => Object.assign({blockId: record.blockId, offset}, record.side ? {side: record.side} : {});
   const origins = new Set(['author', 'agent', 'unattributed', 'pasted', 'uncertain']);
-  const sameOrigin = (a, b) => a.origin === b.origin && a.runId === b.runId && a.parentRunId === b.parentRunId;
+  const sameOrigin = (a, b) => a.origin === b.origin && (a.runId || '') === (b.runId || '') && (a.parentRunId || '') === (b.parentRunId || '');
   const align = (a, b) => globalThis.MarginsAnnotationAlignment(a, b);
-  const {flatten, active, project, mapRange} = globalThis.MarginsAnnotationAlignment;
+  const {flatten, active, project, mapRange, coalesceSpans} = globalThis.MarginsAnnotationAlignment;
 
   class AnnotationEngine {
     constructor(doc, options = {}) {
@@ -105,13 +105,14 @@
       this.remember(); this.notify(false);
     }
     snapshot() { return clone(Object.assign({}, this.state, {texts: this.textRecords()})); }
+    historySnapshot() { return clone({schema: 1, revision: this.state.revision, spans: this.state.spans, comments: this.state.comments, runs: [], texts: this.textRecords()}); }
     fingerprint() { return this.records.map(record => key(record) + '\u0000' + record.text).join('\u0001'); }
     revisionHTML() { return this.options.getRevisionHTML?.() ?? this.doc.innerHTML; }
     remember() {
       this.htmlSignature = this.revisionHTML();
-      this.history.push({signature: this.fingerprint(), html: this.doc.innerHTML, state: this.snapshot()});
+      this.history.push({signature: this.fingerprint(), html: this.doc.innerHTML, state: this.historySnapshot()});
       if (this.history.length > this.maxHistory) this.history.shift();
-      const size = entry => entry.html.length + entry.signature.length * 2 + entry.state.spans.length * 160 + entry.state.comments.length * 600 + entry.state.runs.length * 1200;
+      const size = entry => entry.html.length + entry.signature.length * 2 + entry.state.spans.length * 160 + entry.state.comments.length * 600;
       let units = this.history.reduce((total, entry) => total + size(entry), 0);
       while (this.history.length > 2 && units > 12 * 1024 * 1024) {
         units -= size(this.history.shift());
@@ -125,11 +126,11 @@
       // snapshot instead of guessing which input events WebKit coalesced.
       for (let i = stack.length - 1; i >= 0; i--) if (stack[i].signature === signature && (direction === 'redo' || i < stack.length - 1)) { index = i; break; }
       if (index < 0) return false;
-      const priorRevision = this.state.revision;
+      const priorRevision = this.state.revision, runs = this.state.runs;
       const entry = stack[index];
       if (direction === 'undo') this.future.push(...this.history.splice(index + 1).reverse());
       else { this.future.splice(index, 1); this.history.push(entry); }
-      this.state = clone(entry.state); this.state.revision = priorRevision + 1; this.records = this.views(); this.htmlSignature = this.revisionHTML();
+      this.state = clone(entry.state); this.state.runs = runs; this.state.revision = priorRevision + 1; this.records = this.views(); this.htmlSignature = this.revisionHTML();
       this.notify(true); return true;
     }
     resolveChange(blockId, accepted) {
@@ -422,7 +423,7 @@
     }
     projectGlobalSpans(flat, globalSpans, fallbackOrigin) {
       return this.records.flatMap(record => {
-        if (record.side === 'original') return this.state.spans.filter(span => key(span) === key(record));
+        if (record.side === 'original') return coalesceSpans(this.state.spans.filter(span => key(span) === key(record)));
         const global = flat.records.find(value => key(value) === key(record));
         const projected = globalSpans
           .filter(span => span.start < global.globalStart + record.text.length && span.end > global.globalStart)
@@ -444,7 +445,7 @@
       retained.push({start, end, origin, ...(parentRunId ? {parentRunId} : {})});
       this.state.spans = this.projectGlobalSpans(flat, retained, origin);
       if (advanceRevision) { this.state.revision++; this.remember(); }
-      else if (this.history.length) this.history[this.history.length - 1] = {signature: this.fingerprint(), html: this.doc.innerHTML, state: this.snapshot()};
+      else if (this.history.length) this.history[this.history.length - 1] = {signature: this.fingerprint(), html: this.doc.innerHTML, state: this.historySnapshot()};
       else this.remember();
       this.notify(false);
     }
@@ -459,7 +460,7 @@
       if (insertedLength > 0) transported.push({start, end: newEnd, origin, ...(parentRunId ? {parentRunId} : {})});
       this.state.spans = this.projectGlobalSpans(flat, transported, 'uncertain');
       if (advanceRevision) { this.state.revision++; this.remember(); }
-      else if (this.history.length) this.history[this.history.length - 1] = {signature: this.fingerprint(), html: this.doc.innerHTML, state: this.snapshot()};
+      else if (this.history.length) this.history[this.history.length - 1] = {signature: this.fingerprint(), html: this.doc.innerHTML, state: this.historySnapshot()};
       this.notify(false);
     }
     clipboardPayload(selection) {
@@ -484,7 +485,7 @@
       const runIds = new Set(this.state.runs.map(run => run.id));
       this.state.runs.push(...(payload.runs || []).filter(run => !runIds.has(run.id)));
       this.state.revision++;
-      const entry = {signature: this.fingerprint(), html: this.doc.innerHTML, state: this.snapshot()};
+      const entry = {signature: this.fingerprint(), html: this.doc.innerHTML, state: this.historySnapshot()};
       if (this.history.length && this.history[this.history.length - 1].signature === entry.signature) this.history[this.history.length - 1] = entry;
       else this.remember();
       this.notify(true); return true;

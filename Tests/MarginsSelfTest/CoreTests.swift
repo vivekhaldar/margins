@@ -162,8 +162,10 @@ func runCoreTests() {
         let decoded = try MarginsDocument.decode(try document.encoded())
         check(decoded == document, "annotation document and both version snapshots round trip without losing unknown fields")
         check(decoded.annotations.revision == 8, "live annotation revision persists")
-        check(decoded.versions[0].annotations == annotations, "historical annotation state stays immutable")
-        check(decoded.versions[0].annotationRuns == [run], "version keeps provider, model and stable run identity")
+        check(decoded.annotations.fields["futureField"] == .object(["retainUnknown": .bool(true)]), "unknown annotation fields survive")
+        check(decoded.versions[0].annotations.fields.isEmpty && decoded.versions[0].annotationRuns.isEmpty,
+              "new version snapshots do not duplicate document annotations or runs")
+        check(decoded.annotationRuns == [run], "document keeps provider, model and stable run identity")
         var legacy = try JSONSerialization.jsonObject(with: document.encoded()) as! [String: Any]
         legacy["format"] = 1
         legacy.removeValue(forKey: "annotations"); legacy.removeValue(forKey: "annotationRuns")
@@ -176,6 +178,95 @@ func runCoreTests() {
         let blocks = [Block(id: "b1", html: "<p>A mixed passage</p>")]
         let prompt = PromptBuilder.editPrompt(blocks: blocks, instruction: "Tighten")
         check(!prompt.contains("Private editorial note") && !prompt.contains(run.id.uuidString), "ordinary prompts contain prose without local annotation metadata")
+    }
+
+    test("document compaction strips bloated version snapshots, duplicate runs, and coalesces spans") {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let intent = Intent(step: 1, text: "Edit", createdAt: date, provider: "Test")
+        let liveRun = AnnotationRun(intentId: intent.id, step: 1, provider: "Test", model: "m1", createdAt: date,
+                                    instruction: "Edit", status: "done")
+        let historyOnlyRun = AnnotationRun(intentId: intent.id, step: 2, provider: "Test", model: "m1", createdAt: date,
+                                           instruction: "Older", status: "done")
+        let embeddedRun = AnnotationRun(intentId: intent.id, step: 3, provider: "Test", model: "m1", createdAt: date,
+                                        instruction: "Pasted", status: "done")
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let embeddedRunValue = try JSONDecoder().decode(AnnotationValue.self, from: try enc.encode(embeddedRun))
+        let duplicateRunValue = try JSONDecoder().decode(AnnotationValue.self, from: try enc.encode(liveRun))
+
+        let fragmentedSpans: [AnnotationValue] = [
+            .object(["id": .string("s1"), "blockId": .string("b1"), "start": .number(0), "end": .number(1), "origin": .string("uncertain")]),
+            .object(["id": .string("s2"), "blockId": .string("b1"), "start": .number(1), "end": .number(2), "origin": .string("uncertain"), "runId": .null]),
+            .object(["id": .string("s3"), "blockId": .string("b1"), "start": .number(2), "end": .number(5), "origin": .string("uncertain"), "runId": .string("")]),
+            .object(["id": .string("s4"), "blockId": .string("b1"), "start": .number(5), "end": .number(10), "origin": .string("agent"), "runId": .string(liveRun.id.uuidString)]),
+            .object(["id": .string("s5"), "blockId": .string("b1"), "start": .number(8), "end": .number(14), "origin": .string("agent"), "runId": .string(liveRun.id.uuidString)]),
+            .object(["id": .string("s6"), "blockId": .string("b2"), "start": .number(0), "end": .number(4), "origin": .string("author")]),
+            .object(["customFutureSpan": .bool(true)])
+        ]
+        let bloatedAnnotations = DocumentAnnotations(fields: [
+            "schema": .number(1),
+            "revision": .number(12),
+            "spans": .array(fragmentedSpans),
+            "runs": .array([duplicateRunValue, embeddedRunValue])
+        ])
+
+        var doc = MarginsDocument(html: "<p data-bid=\"b1\">Hello world!!!</p><p data-bid=\"b2\">Test</p>")
+        doc.intents = [intent]
+        doc.annotationRuns = [liveRun]
+        doc.annotations = bloatedAnnotations
+        doc.versions = [
+            Version(number: 1, html: "<p>v1</p>", slug: "v1", author: .agent, detail: "", createdAt: date,
+                    annotations: bloatedAnnotations, annotationRuns: [liveRun, historyOnlyRun]),
+            Version(number: 2, html: "<p>v2</p>", slug: "v2", author: .you, detail: "", createdAt: date,
+                    annotations: bloatedAnnotations, annotationRuns: [liveRun])
+        ]
+
+        check(doc.compact(), "first compaction reports changes")
+        check(!doc.compact(), "second compaction is a no-op")
+        check(doc.versions.allSatisfy { $0.annotations.fields.isEmpty && $0.annotationRuns.isEmpty },
+              "historical versions no longer carry duplicated annotations or runs")
+        let runIDs = Set(doc.annotationRuns.map(\.id))
+        check(runIDs == Set([liveRun.id, historyOnlyRun.id, embeddedRun.id]) && doc.annotationRuns.count == 3,
+              "compaction preserves unseen runs from versions and annotations.runs without duplicates")
+        check(doc.annotations.fields["runs"] == nil, "annotations.runs removed after compaction")
+        if case .array(let spans) = doc.annotations.fields["spans"] {
+            check(spans.count == 4, "7 spans (3 uncertain + 2 overlapping agent + 1 b2 + 1 passthrough) coalesce to 4")
+            if case .object(let first) = spans[0], case .object(let second) = spans[1] {
+                check(first["start"] == .number(0) && first["end"] == .number(5) && first["origin"] == .string("uncertain"),
+                      "adjacent uncertain micro-spans merge into [0, 5)")
+                check(second["start"] == .number(5) && second["end"] == .number(14) && second["origin"] == .string("agent"),
+                      "overlapping identical-run agent spans merge into [5, 14)")
+            } else {
+                check(false, "expected span objects")
+            }
+        } else {
+            check(false, "expected compacted spans array")
+        }
+
+        let encoded = try doc.encoded()
+        let json = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        let versions = json["versions"] as! [[String: Any]]
+        check(versions.allSatisfy { $0["annotations"] == nil && $0["annotationRuns"] == nil },
+              "empty version annotations and annotationRuns are omitted from serialized JSON")
+    }
+
+    test("compact JSON encoding activates for large documents and preserves round-trip") {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        var small = MarginsDocument(html: "<p>Short doc</p>")
+        small.snapshot(html: small.html, slug: "init", author: .you, at: date)
+        check(!small.prefersCompactEncoding, "small document uses pretty encoding")
+        let smallText = String(decoding: try small.encoded(), as: UTF8.self)
+        check(smallText.contains("\n  "), "small document JSON is pretty-printed")
+
+        var large = MarginsDocument(html: "<p>" + String(repeating: "a", count: MarginsDocument.compactEncodingThreshold) + "</p>")
+        large.snapshot(html: large.html, slug: "big", author: .you, at: date)
+        check(large.prefersCompactEncoding, "large document switches to compact encoding")
+        let largeData = try large.encoded()
+        let largeText = String(decoding: largeData, as: UTF8.self)
+        check(!largeText.contains("\n  "), "large document JSON omits pretty-print indentation")
+        check(try large.encoded() == largeData, "compact encoding stays deterministic for sync hashing")
+        let roundTrip = try MarginsDocument.decode(largeData)
+        check(roundTrip == large, "compactly encoded large document decodes identically")
     }
 
     test("reasoning effort settings and Codex overrides") {

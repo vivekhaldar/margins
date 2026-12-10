@@ -153,5 +153,31 @@
     return {start: first.b + Math.max(0, start - first.a), end: last.b + Math.min(last.length, end - last.a)};
   }
 
-  globalThis.MarginsAnnotationAlignment = Object.assign(align, {flatten, active, project, mapRange});
+  const spanKey = value => value.blockId + ':' + (value.side || 'live');
+  const sameSpanOrigin = (a, b) => a.origin === b.origin && (a.runId || '') === (b.runId || '') && (a.parentRunId || '') === (b.parentRunId || '');
+
+  function coalesceSpans(spans) {
+    const groups = new Map();
+    for (const span of spans) {
+      if (span.end <= span.start) continue;
+      const k = spanKey(span);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(span);
+    }
+    const out = [];
+    for (const list of groups.values()) {
+      let last = null;
+      for (const span of list.sort((a, b) => a.start - b.start || a.end - b.end)) {
+        if (last && span.start <= last.end && sameSpanOrigin(last, span)) {
+          if (span.end > last.end) last.end = span.end;
+        } else {
+          last = Object.assign({}, span);
+          out.push(last);
+        }
+      }
+    }
+    return out;
+  }
+
+  globalThis.MarginsAnnotationAlignment = Object.assign(align, {flatten, active, project, mapRange, coalesceSpans});
 })();

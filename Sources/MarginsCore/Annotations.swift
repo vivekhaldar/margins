@@ -44,6 +44,102 @@ public struct DocumentAnnotations: Codable, Equatable, Sendable {
         var c = encoder.singleValueContainer()
         try c.encode(fields)
     }
+
+    /// Returns a copy without the duplicated `"runs"` array (runs live on `MarginsDocument.annotationRuns`).
+    public func strippingRuns() -> DocumentAnnotations {
+        guard fields["runs"] != nil else { return self }
+        var copy = fields
+        copy.removeValue(forKey: "runs")
+        return DocumentAnnotations(fields: copy)
+    }
+
+    /// Strips duplicated `"runs"` and coalesces adjacent/overlapping identical-origin provenance spans.
+    public func compacted() -> DocumentAnnotations {
+        var copy = fields
+        copy.removeValue(forKey: "runs")
+        if case .array(let spans) = copy["spans"], spans.count > 1 {
+            copy["spans"] = .array(Self.coalesceSpans(spans))
+        }
+        return DocumentAnnotations(fields: copy)
+    }
+
+    private struct ParsedSpan {
+        let groupKey: String
+        let start: Double
+        let end: Double
+        let origin: String
+        let runId: String
+        let parentRunId: String
+        var raw: [String: AnnotationValue]
+    }
+
+    private static func parseSpan(_ value: AnnotationValue) -> ParsedSpan? {
+        guard case .object(let obj) = value,
+              case .string(let blockId) = obj["blockId"],
+              case .number(let start) = obj["start"],
+              case .number(let end) = obj["end"],
+              case .string(let origin) = obj["origin"] else { return nil }
+        let side: String
+        if case .string(let s) = obj["side"] { side = s } else { side = "" }
+        let runId: String
+        if case .string(let r) = obj["runId"] { runId = r } else { runId = "" }
+        let parentRunId: String
+        if case .string(let p) = obj["parentRunId"] { parentRunId = p } else { parentRunId = "" }
+        return ParsedSpan(
+            groupKey: "\(blockId):\(side)",
+            start: start,
+            end: end,
+            origin: origin,
+            runId: runId,
+            parentRunId: parentRunId,
+            raw: obj
+        )
+    }
+
+    private static func coalesceSpans(_ spans: [AnnotationValue]) -> [AnnotationValue] {
+        var groupOrder: [String] = []
+        var groups: [String: [ParsedSpan]] = [:]
+        var passthrough: [AnnotationValue] = []
+
+        for value in spans {
+            guard let parsed = parseSpan(value) else {
+                passthrough.append(value)
+                continue
+            }
+            if groups[parsed.groupKey] == nil { groupOrder.append(parsed.groupKey) }
+            groups[parsed.groupKey, default: []].append(parsed)
+        }
+
+        var result: [AnnotationValue] = []
+        result.reserveCapacity(spans.count)
+        for key in groupOrder {
+            let sorted = (groups[key] ?? []).sorted { a, b in
+                a.start != b.start ? a.start < b.start : a.end < b.end
+            }
+            var merged: [ParsedSpan] = []
+            for span in sorted {
+                if var last = merged.last,
+                   span.start <= last.end,
+                   last.origin == span.origin,
+                   last.runId == span.runId,
+                   last.parentRunId == span.parentRunId {
+                    if span.end > last.end {
+                        last.raw["end"] = .number(span.end)
+                        merged[merged.count - 1] = ParsedSpan(
+                            groupKey: last.groupKey, start: last.start, end: span.end,
+                            origin: last.origin, runId: last.runId, parentRunId: last.parentRunId,
+                            raw: last.raw
+                        )
+                    }
+                } else {
+                    merged.append(span)
+                }
+            }
+            result.append(contentsOf: merged.map { .object($0.raw) })
+        }
+        result.append(contentsOf: passthrough)
+        return result
+    }
 }
 
 /// A stable invocation identity, separate from a step number and from provider names.
