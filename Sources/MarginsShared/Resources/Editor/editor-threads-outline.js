@@ -305,6 +305,20 @@
     if (cloudMode) return 'Task for the cloud agent…';
     return replying ? 'Reply…' : 'Ask about this, or say how to change it…';
   }
+  function notifyThreadsChanged() {
+    document.dispatchEvent(new CustomEvent('margins-threads-changed', { detail: { threads } }));
+  }
+  function sendToThread(id, text) {
+    text = (text || '').trim();
+    const t = threads.find((x) => x.id === id);
+    if (!t || !text || t.messages.some((m) => m.status === 'working')) return false;
+    post('ask', { thread: t.id, quote: t.quote || '', focus: t.focus || [], anchor: t.anchor || '', message: text });
+    t.messages.push({ text, status: 'working', activity: 'Starting…' });
+    if (openT && openT.id === id) { renderThread(); placeThread(); }
+    drawMarks();
+    notifyThreadsChanged();
+    return true;
+  }
   function sendThread(text) {
     text = (text || '').trim();
     if (!openT || !text || tin.disabled) return;
@@ -318,6 +332,7 @@
     renderThread();
     placeThread();
     drawMarks();
+    notifyThreadsChanged();
   }
   // Mirrors the main composer's Local/Cloud setting in the thread popover.
   function setCloudMode(on) {
@@ -380,6 +395,7 @@
       placeThread();
     }
     drawMarks();
+    notifyThreadsChanged();
   }
 
   function askAboutAnnotation(value, annotations) {
@@ -396,6 +412,22 @@
 
   parts.initThreadsOutline = (ctx) => {
     ({post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine, getFolding} = ctx);
+    window.MarginsAgentThreads = {
+      getThreads: () => threads,
+      openThread: (id) => openThreadId(id),
+      sendToThread,
+      stopStep: (step) => post('stop', { step }),
+      openURL: (url) => post('openURL', { url }),
+      focusBlock: (thread) => {
+        const el = [thread?.anchor, ...(thread?.focus || [])].map((id) => id && byBid(id)).find(Boolean);
+        if (!el) return null;
+        getFolding?.()?.reveal(el);
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        flash(el);
+        return el;
+      },
+      hasAnchor: (thread) => Boolean([thread?.anchor, ...(thread?.focus || [])].map((id) => id && byBid(id)).find(Boolean)),
+    };
     return {
       scroller, tin, scheduleOutline, buildOutline, layoutOutline, setOutline,
       selInfo, hideChip, startThread, openThreadId, closeThread,

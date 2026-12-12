@@ -11,9 +11,9 @@ public extension AppState {
 
     /// Launches a cloud run. Follow-ups in a thread that already talks to Amp stay on Amp; everything
     /// else follows the selected cloud agent.
-    func submitCloud(_ raw: String, thread: CloudThreadAnchor? = nil, paragraphBlockID: String? = nil) {
+    func submitCloud(_ raw: String, thread: CloudThreadAnchor? = nil, paragraphBlockID: String? = nil, quote: String? = nil) {
         let ampThread = thread.map { anchor in
-            doc.intents.contains { $0.thread == anchor.id && $0.cloudTask?.resolvedBackend == .amp }
+            doc.intents.contains { ($0.thread ?? $0.id) == anchor.id && $0.cloudTask?.resolvedBackend == .amp }
         } ?? false
         guard let backend = agentTarget.cloudBackendForSubmission(
             continuingAmpThread: ampThread, enabledCloud: enabledCloudBackends
@@ -22,9 +22,9 @@ public extension AppState {
             return
         }
         if backend == .amp {
-            submitAmpCloud(raw, thread: thread, paragraphBlockID: paragraphBlockID)
+            submitAmpCloud(raw, thread: thread, paragraphBlockID: paragraphBlockID, quote: quote)
         } else {
-            submitCopilotCloud(raw, thread: thread, paragraphBlockID: paragraphBlockID)
+            submitCopilotCloud(raw, thread: thread, paragraphBlockID: paragraphBlockID, quote: quote)
         }
     }
 
@@ -126,11 +126,11 @@ public extension AppState {
 
     // MARK: - Launch
 
-    func submitAmpCloud(_ raw: String, thread: CloudThreadAnchor?, paragraphBlockID: String?) {
+    func submitAmpCloud(_ raw: String, thread: CloudThreadAnchor?, paragraphBlockID: String?, quote: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let earlier = thread.flatMap { anchor in
-            doc.intents.last { $0.thread == anchor.id && $0.cloudTask?.resolvedBackend == .amp }
+            doc.intents.last { ($0.thread ?? $0.id) == anchor.id && $0.cloudTask?.resolvedBackend == .amp }
         }
         let project = earlier?.cloudTask?.repo ?? cloudRepo.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (try? AmpCloudClient.validateProject(project)) != nil else {
@@ -142,16 +142,11 @@ public extension AppState {
         prepareAgentNotifications()
         let step = doc.nextStep
         doc.nextStep += 1
-        var intent = Intent(
-            step: step, text: text, status: .working, provider: CloudBackend.amp.providerName,
+        let intent = makeInstructionIntent(
+            step: step, text: text, provider: CloudBackend.amp.providerName,
+            thread: thread, paragraphBlockID: paragraphBlockID, quote: quote,
             cloudTask: AmpCloudLifecycle.newRef(project: project, paragraphBlockID: paragraphBlockID)
         )
-        if let thread {
-            intent.thread = thread.id
-            intent.quote = thread.quote
-            intent.focus = thread.focus
-            intent.anchor = thread.anchor
-        }
         doc.intents.append(intent)
         saveNow()
 

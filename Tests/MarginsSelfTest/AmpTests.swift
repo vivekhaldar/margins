@@ -164,9 +164,11 @@ func runAmpTests() {
         }
         var copilotInA = copilot
         copilotInA.thread = threadA
-        let intents = [amp(threadA, ampThreadA), amp(threadB, ampThreadB), amp(threadA, ""), copilotInA]
+        let unthreadedAmp = amp(nil, ampThreadB)
+        let intents = [amp(threadA, ampThreadA), amp(threadB, ampThreadB), amp(threadA, ""), copilotInA, unthreadedAmp]
         check(AmpCloudLifecycle.continuationThreadID(in: intents, thread: threadA) == ampThreadA, "thread A continues its own Amp thread")
         check(AmpCloudLifecycle.continuationThreadID(in: intents, thread: threadB) == ampThreadB, "thread B continues its own Amp thread")
+        check(AmpCloudLifecycle.continuationThreadID(in: intents, thread: unthreadedAmp.id) == ampThreadB, "unthreaded Amp run continues by intent ID")
         check(AmpCloudLifecycle.continuationThreadID(in: intents, thread: UUID()) == nil, "new Margins threads start new Amp threads")
         check(AmpCloudLifecycle.continuationThreadID(in: intents, thread: nil) == nil, "composer prompts start new threads")
 

@@ -91,5 +91,44 @@
   const secondHeading = doc.querySelector('h2');
   assert(secondHeading.classList.contains('flash'), 'Clicking an outline heading flashes the target heading');
 
+  // 5. Agent runs appear as a comment kind in Browse and show live activity + Stop.
+  api.setThreads([{
+    id: '11111111-1111-1111-1111-111111111111',
+    quote: 'First paragraph',
+    anchor: blocks[1].id,
+    focus: [blocks[1].id],
+    createdAt: '2026-12-11T00:00:00Z',
+    updatedAt: '2026-12-11T00:00:00Z',
+    messages: [{
+      id: '22222222-2222-2222-2222-222222222222',
+      step: 7,
+      text: 'Summarize this section',
+      provider: 'Claude',
+      status: 'working',
+      activity: 'Reading files…',
+      cloud: false,
+      changes: 0,
+      notes: [],
+      files: [],
+      steps: [],
+    }],
+  }]);
+  const countText = document.querySelector('#annotation-count').textContent;
+  assert(countText.includes('1 running'), `Browse count should show running agent (${countText})`);
+  api.showAgentRuns();
+  const card = document.querySelector('#annotation-card');
+  assert(!card.hidden, 'showAgentRuns opens the annotation card');
+  const filter = document.querySelector('#annotation-filter');
+  assert(filter && filter.value === 'agents', 'showAgentRuns selects the Agent runs filter');
+  const item = document.querySelector('#annotation-items .annotation-list-item');
+  assert(item && item.textContent.includes('Agent · Working'), 'Browse lists the running agent thread');
+  item.click();
+  assert(card.textContent.includes('Reading files…'), 'Agent thread card shows live activity');
+  const stopBtn = [...card.querySelectorAll('button')].find((b) => b.textContent === 'Stop');
+  assert(stopBtn, 'Working agent thread card includes a Stop button');
+  stopBtn.click();
+  const stopMsg = (window.__marginsLog || []).find((m) => m.type === 'stop' && m.step === 7);
+  assert(stopMsg, 'Clicking Stop in agent thread card posts stop message');
+
   return 'Editor threads checks passed';
 })();

@@ -122,7 +122,22 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if state.busy { ProgressView().controlSize(.small).interfaceZoom(state.zoom) }
+            if state.busy {
+                Button {
+                    state.openAgentRuns()
+                } label: {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.small)
+                        if state.running.count > 1 {
+                            Text("\(state.running.count)")
+                                .uiFont(.caption, design: .monospaced)
+                        }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help("View running agent threads")
+                .interfaceZoom(state.zoom)
+            }
             UpdateStatusPill(updater: updater).interfaceZoom(state.zoom)
             SyncStatusPill(sync: sync).interfaceZoom(state.zoom)
             ProjectMenu().interfaceZoom(state.zoom)

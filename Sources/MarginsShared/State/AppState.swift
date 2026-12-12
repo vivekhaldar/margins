@@ -63,6 +63,7 @@ public final class AppState: ObservableObject {
     @Published public var permissionAsks: [Int: PermissionAsk] = [:] { didSet { scheduleThreads() } }
     public var threadsPush: Task<Void, Never>?
     public var lastThreadsJSON = ""
+    public var lastWorkingRunsJSON = ""
     public var running: [Int: Task<Void, Never>] = [:] { didSet { if running.count != oldValue.count { notifyInterruptibleAgentsChanged() } } }
     public var documentSessionID = UUID()
     public var activeRunIDs: [Int: UUID] = [:]

@@ -79,7 +79,7 @@ public enum AmpCloudLifecycle {
     public static func continuationThreadID(in intents: [Intent], thread: UUID?) -> String? {
         guard let thread else { return nil }
         return intents.last { intent in
-            guard intent.thread == thread, let ref = intent.cloudTask, ref.resolvedBackend == .amp else { return false }
+            guard (intent.thread ?? intent.id) == thread, let ref = intent.cloudTask, ref.resolvedBackend == .amp else { return false }
             return AmpCloudClient.isValidThreadID(ref.taskID)
         }?.cloudTask?.taskID
     }

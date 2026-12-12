@@ -14,6 +14,7 @@ public extension AppState {
         switch type {
         case "ready":
             lastThreadsJSON = ""
+            lastWorkingRunsJSON = ""
             lastRunsJSON = ""
             scheduleThreads()
             let session = documentSessionID
@@ -45,7 +46,7 @@ public extension AppState {
         case "submitParagraph":
             if previewing == nil, let text = body["text"] as? String,
                let blockId = body["blockId"] as? String, !blockId.isEmpty {
-                routeParagraphPrompt(text, blockID: blockId)
+                routeParagraphPrompt(text, blockID: blockId, quote: body["quote"] as? String)
             }
         case "ask":
             routeThreadMessage(body)

@@ -6,14 +6,14 @@ public extension AppState {
 
     var busy: Bool { inFlight > 0 }
 
-    func submit(_ raw: String, paragraphBlockID: String? = nil) {
+    func submit(_ raw: String, paragraphBlockID: String? = nil, quote: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard let config = activeProvider else { lastError = "Choose a model provider."; return }
         prepareForDocumentInstruction()
         let step = doc.nextStep
         doc.nextStep += 1
-        doc.intents.append(Intent(step: step, text: text, provider: label(config)))
+        doc.intents.append(makeInstructionIntent(step: step, text: text, provider: label(config), paragraphBlockID: paragraphBlockID, quote: quote))
         let documentID = documentSessionID
         let runID = beginRun(step: step, config: config)
         inFlight += 1
@@ -92,7 +92,7 @@ public extension AppState {
         guard !text.isEmpty else { return }
         guard let config = activeProvider else { lastError = "Choose a model provider."; return }
         prepareForDocumentInstruction()
-        let prior = doc.intents.filter { $0.kind == .instruction && $0.thread == thread }
+        let prior = doc.intents.filter { $0.kind == .instruction && ($0.thread ?? $0.id) == thread }
         let quote = prior.first?.quote ?? rawQuote
         let focus = prior.first?.focus ?? rawFocus
         let anchor = prior.first?.anchor ?? rawAnchor
@@ -168,12 +168,42 @@ public extension AppState {
         }
     }
 
+    func makeInstructionIntent(
+        step: Int, text: String, provider: String,
+        thread: CloudThreadAnchor? = nil, paragraphBlockID: String? = nil, quote: String? = nil,
+        cloudTask: CloudTaskRef? = nil
+    ) -> Intent {
+        var intent = Intent(step: step, text: text, status: .working, provider: provider, cloudTask: cloudTask)
+        if let thread {
+            intent.thread = thread.id
+            intent.quote = thread.quote
+            intent.focus = thread.focus
+            intent.anchor = thread.anchor
+        } else if let paragraphBlockID {
+            intent.thread = UUID()
+            intent.anchor = paragraphBlockID
+            intent.focus = [paragraphBlockID]
+            let trimmed = quote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            intent.quote = String((trimmed.isEmpty ? text : trimmed).prefix(2000))
+        }
+        return intent
+    }
+
     func openThread(_ id: UUID) {
         previewing = nil
         Task {
             await editor.endPreview()
             await pushThreads()
             await editor.openThread(id)
+        }
+    }
+
+    func openAgentRuns() {
+        previewing = nil
+        Task {
+            await editor.endPreview()
+            await pushThreads()
+            await editor.showAgentRuns()
         }
     }
 
@@ -200,6 +230,13 @@ public extension AppState {
             await editor.setAnnotationRuns(runs, availableIntentIDs: Set(doc.intents.map(\.id)))
         }
         guard documentSessionID == session else { return }
+        let working = workingRunsPayload()
+        if let data = try? JSONSerialization.data(withJSONObject: working, options: [.sortedKeys]),
+           let json = String(data: data, encoding: .utf8), json != lastWorkingRunsJSON {
+            lastWorkingRunsJSON = json
+            await editor.setWorkingRuns(working)
+        }
+        guard documentSessionID == session else { return }
         let list = threadPayload()
         guard let data = try? JSONSerialization.data(withJSONObject: list, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8), json != lastThreadsJSON else { return }
@@ -207,39 +244,90 @@ public extension AppState {
         await editor.setThreads(list)
     }
 
+    private func workingRunsPayload() -> [[String: Any]] {
+        doc.intents
+            .filter { $0.kind == .instruction && $0.status == .working }
+            .map { m in
+                let canStop = !CloudBackend.isCloudProvider(m.provider) || m.cloudTask?.resolvedBackend == .amp
+                return [
+                    "step": m.step,
+                    "provider": m.provider,
+                    "instruction": m.refinements.last?.text ?? m.text,
+                    "activity": activity(m),
+                    "waiting": permissionAsks[m.step] != nil,
+                    "canStop": canStop,
+                    "steps": (m.steps ?? []).suffix(8).map { s in
+                        [
+                            "id": s.id,
+                            "title": s.title,
+                            "detail": s.detail,
+                            "status": s.status.rawValue,
+                        ]
+                    },
+                ]
+            }
+    }
+
     private func threadPayload() -> [[String: Any]] {
         var order: [UUID] = []
         var groups: [UUID: [Intent]] = [:]
         for i in doc.intents where i.kind == .instruction {
-            guard let t = i.thread else { continue }
+            let t = i.thread ?? i.id
             if groups[t] == nil { order.append(t) }
             groups[t, default: []].append(i)
         }
+        let iso = ISO8601DateFormatter()
         return order.map { id in
             let items = groups[id] ?? []
             let first = items.first
+            let anchor = first?.anchor ?? first?.cloudTask?.paragraphBlockID ?? ""
+            let focus = first?.focus ?? (first?.cloudTask?.paragraphBlockID.map { [$0] } ?? [])
             return [
                 "id": id.uuidString.lowercased(),
                 "quote": first?.quote ?? "",
-                "anchor": first?.anchor ?? "",
-                "focus": first?.focus ?? [],
-                "messages": items.map { m -> [String: Any] in
-                    [
-                        "step": m.step,
-                        "text": m.text,
-                        "status": m.status.rawValue,
-                        "reply": m.reply ?? "",
-                        "summary": m.summary,
-                        "notes": m.notes,
-                        "files": m.files ?? [], "cloud": CloudBackend.isCloudProvider(m.provider),
-                        "changes": pending.byStep[m.step] ?? 0,
-                        "error": m.error ?? "",
-                        "waiting": permissionAsks[m.step] != nil,
-                        "activity": m.status == .working ? activity(m) : "",
-                    ]
-                },
+                "anchor": anchor,
+                "focus": focus,
+                "createdAt": first.map { iso.string(from: $0.createdAt) } ?? "",
+                "updatedAt": items.last.map { iso.string(from: $0.createdAt) } ?? "",
+                "messages": items.map { threadMessagePayload($0, iso: iso) },
             ]
         }
+    }
+
+    private func threadMessagePayload(_ m: Intent, iso: ISO8601DateFormatter) -> [String: Any] {
+        var msg: [String: Any] = [
+            "id": m.id.uuidString.lowercased(),
+            "step": m.step,
+            "text": m.text,
+            "provider": m.provider,
+            "createdAt": iso.string(from: m.createdAt),
+            "status": m.status.rawValue,
+            "reply": m.reply ?? "",
+            "summary": m.summary,
+            "notes": m.notes,
+            "files": m.files ?? [],
+            "cloud": CloudBackend.isCloudProvider(m.provider),
+            "changes": pending.byStep[m.step] ?? 0,
+            "error": m.error ?? "",
+            "waiting": permissionAsks[m.step] != nil,
+            "activity": m.status == .working ? activity(m) : "",
+            "steps": (m.steps ?? []).map {
+                ["id": $0.id, "kind": $0.kind.rawValue, "title": $0.title, "detail": $0.detail, "status": $0.status.rawValue]
+            },
+        ]
+        if let task = m.cloudTask {
+            msg["cloudTask"] = [
+                "repo": task.repo,
+                "baseRef": task.baseRef,
+                "htmlURL": task.htmlURL,
+                "pullRequestURL": task.pullRequestURL ?? "",
+                "cloudState": task.cloudState,
+                "backend": task.resolvedBackend.displayName,
+                "model": task.model ?? "",
+                "createPullRequest": task.createPullRequest,
+            ]
+        }
+        return msg
     }
 
     /// One line describing what the agent is doing right now.

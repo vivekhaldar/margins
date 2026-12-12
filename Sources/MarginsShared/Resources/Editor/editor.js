@@ -50,10 +50,11 @@
         !doc.classList.contains('ro') && active.has(el.dataset.bid));
       if (el.getAttribute('class') === '') el.removeAttribute('class');
     });
+    runProgress?.refresh();
   }
 
   let previewState = null;
-  let links = null, threads = null, findKeys = null, folding = null;
+  let links = null, threads = null, findKeys = null, folding = null, runProgress = null;
   const domHelpers = window.MarginsEditorParts.initDom({
     doc, trackedDiff,
     getAnnotations: () => annotations,
@@ -358,7 +359,6 @@
     scheduleOutline: () => threads.scheduleOutline(),
   });
   const format = command => formatting.format(command);
-
   links = window.MarginsEditorParts.initLinksMedia({
     $, doc, post, SAFE_IMG, keepAttr, trackedDiff, normalize, noteEdit, state,
     getAnnotations: () => annotations, captureAnnotationInput,
@@ -376,7 +376,6 @@
     openURL: links.openURL, editLink: links.editLink,
     selInfo: threads.selInfo, startThread: threads.startThread, closeThread: threads.closeThread, threads, getFolding: () => folding,
   });
-
   previewState = window.MarginsSemanticZoom.create({
     doc, post, currentHTML, annotationEngine: () => annotations,
     flush: () => { flushEdits(); flushReview(); },
@@ -385,6 +384,7 @@
     restore: () => { normalize(); emitPending(); },
   });
   const conflicts = window.MarginsConflicts?.create({ doc, post, sanitize, blocksFrom, normalize, currentHTML, getAnnotations: () => annotations });
+  runProgress = window.MarginsEditorParts.initRunProgress?.({ $, doc, post, paragraphRuns, scroller: threads.scroller });
   const {preview, endPreview} = previewState;
 
   // ---------- API for Swift ----------
@@ -397,7 +397,7 @@
       clearTimeout(editTimer); editSecs = new Set(); editDirty = false;
       clearTimeout(revTimer); rev = {ok: 0, no: 0, secs: new Set()};
       state.annotationInput = null; state.annotationPaste = null;
-      previewState.reset(); folding?.reset(); paragraphRuns.clear(); formatting.reset(); threads.closeThread();
+      previewState.reset(); folding?.reset(); paragraphRuns.clear(); runProgress?.reset(); formatting.reset(); threads.closeThread();
       doc.innerHTML = html || ''; doc.contentEditable = 'true'; doc.classList.remove('ro');
       document.body.classList.remove('previewing');
       bumpSeq(); normalize(); annotations?.load(annotationState); emitPending();
@@ -469,20 +469,18 @@
     refineFailed(cid) { const ch = byCid(cid); if (ch) ch.classList.remove('refining'); },
     highlightStep: (step) => chgs().forEach((c) => c.classList.toggle('peek', step != null && c.dataset.step === String(step))),
     revealStep(step) { const c = select({ step })[0]; if (c) { folding?.reveal(c); c.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(c); } },
-    preview,
-    endPreview,
+    preview, endPreview,
     setSemanticZoomLoading: previewState.setSemanticZoomLoading,
     setSemanticZoom: previewState.setSemanticZoom,
     clearSemanticZoom: previewState.clearSemanticZoom,
     visibleAnchorHeading: previewState.visibleAnchorHeading,
     liveWordCount: previewState.liveWordCount,
-    setThreads: (list) => threads.setThreads(list),
-    openThread: (id) => threads.openThreadId(id),
+    setThreads: (list) => threads.setThreads(list), openThread: (id) => threads.openThreadId(id), showAgentRuns: () => window.MarginsAnnotationUI?.showAgentRuns?.(),
     selectedText: () => getSelection()?.toString() || '',
     startThreadFromSelection: () => { const info = threads.selInfo(); if (info) threads.startThread(info); },
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
-  Object.assign(window.margins, conflicts?.api, folding?.api);
+  Object.assign(window.margins, conflicts?.api, folding?.api, runProgress?.api);
 
   normalize();
   if (window.MarginsAnnotationEngine) {

@@ -12,6 +12,9 @@
   let renderedKey = '';
   let contextMenu = null;
   const engine = () => window.MarginsAnnotations;
+  const agentUI = () => window.MarginsAnnotationAgentUI;
+  const agentThreads = () => asArray(window.MarginsAgentThreads?.getThreads());
+  const agentThreadById = id => agentThreads().find(t => text(t.id) === text(id));
   const asArray = value => Array.isArray(value) ? value : [];
   const text = value => value == null ? '' : String(value);
   const trim = value => text(value).trim();
@@ -118,8 +121,11 @@
   }
   function paint() {
     syncState();
+    const threads = agentThreads(), nThreads = threads.length;
+    const working = threads.filter(t => asArray(t.messages).some(m => m.status === 'working')).length;
     const nComments = asArray(state.comments).length, nRuns = new Set(attributedSpans().map(s => s.runId)).size;
-    count.textContent = nComments + nRuns ? '(' + (nComments + nRuns) + ')' : '';
+    const total = nComments + nRuns + nThreads;
+    count.textContent = total ? '(' + total + (working ? ' · ' + working + ' running' : '') + ')' : '';
     if (!enabled) { layer.hidden = true; highlights.replaceChildren(); markers.replaceChildren(); rectangles = []; return; }
     layer.hidden = false;
     const sr = scroll.getBoundingClientRect(), dr = doc.getBoundingClientRect();
@@ -168,6 +174,12 @@
   }
   function showRun(id, origin) { syncState(); if (!runById(id) && !spansFor(id).length) return; const anchor = focusRange('run', id); open({ kind: 'run', id }, origin, anchor); }
   function showComment(id, origin) { syncState(); if (!commentById(id)) return; const anchor = focusRange('comment', id); open({ kind: 'comment', id }, origin, anchor); }
+  function showAgentThread(id, origin) {
+    const thread = agentThreadById(id); if (!thread) return;
+    const el = window.MarginsAgentThreads?.focusBlock(thread);
+    open({ kind: 'agentThread', id }, origin, el ? el.getBoundingClientRect() : null);
+  }
+  function showAgentRuns() { listFilter = 'agents'; open({ kind: 'list' }, browse); }
   function showGroup(items, origin) {
     if (items.length === 1) { const item = items[0]; return item.kind === 'run' ? showRun(item.id, origin) : showComment(item.id, origin); }
     open({ kind: 'group', items }, origin, origin && origin.getBoundingClientRect());
@@ -201,7 +213,7 @@
     const expandedTools = sameView ? new Set(Array.from(content.querySelectorAll('details[open]')).map(el => el.dataset.stepId)) : new Set();
     renderedKey = nextKey;
     content.replaceChildren();
-    title.textContent = view.kind === 'compose' ? 'Add a comment' : view.kind === 'run' ? 'Agent attribution' : view.kind === 'comment' ? 'Comment thread' : 'Attribution & comments';
+    title.textContent = view.kind === 'compose' ? 'Add a comment' : view.kind === 'run' ? 'Agent attribution' : view.kind === 'comment' ? 'Comment thread' : view.kind === 'agentThread' ? 'Agent thread' : 'Comments & agent runs';
     if (view.kind === 'compose') {
       quote(view.selection.text);
       paragraph('Comments stay in this document. Use “Ask agent about this” to start an agent discussion.', 'annotation-hint');
@@ -214,6 +226,7 @@
       } });
     } else if (view.kind === 'run') renderRun(runById(view.id));
     else if (view.kind === 'comment') renderComment(commentById(view.id));
+    else if (view.kind === 'agentThread') agentUI()?.renderThread(agentThreadById(view.id), agentHelpers());
     else if (view.kind === 'group') renderGroup(view.items);
     else renderList();
     content.querySelectorAll('details').forEach(el => { if (expandedTools.has(el.dataset.stepId)) el.open = true; });
@@ -270,8 +283,9 @@
     const files = asArray(run.files || run.changedFiles);
     if (files.length) { const s = section('Changed project files'); const ul = node('ul', 'annotation-files'); files.forEach(file => ul.append(node('li', '', typeof file === 'string' ? file : file.path || file.name || ''))); s.append(ul); }
     const actions = node('div', 'annotation-actions');
-    const reveal = button('Show in instructions', () => window.editorShowAnnotationIntent(run.id));
-    if (run.canRevealInstruction === false) {
+    const matchingThread = agentThreads().find(t => asArray(t.messages).some(m => text(m.id) === text(run.intentId) || (run.step && m.step === run.step)));
+    const reveal = button('Open agent thread', () => matchingThread ? showAgentThread(matchingThread.id) : window.editorShowAnnotationIntent(run.id));
+    if (!matchingThread && run.canRevealInstruction === false) {
       reveal.disabled = true;
       reveal.title = 'The source instruction is not in this document’s instruction log.';
       paragraph('The original instruction log is not available in this document.', 'annotation-hint');
@@ -279,6 +293,12 @@
     actions.append(reveal);
     if (run.parentRunId && runById(run.parentRunId)) actions.append(button('Previous attribution', () => showRun(run.parentRunId)));
     content.append(actions);
+  }
+  function agentHelpers() {
+    return {
+      content, readOnly: doc.classList.contains('ro'), node, button, paragraph, quote,
+      formEditor, date, shorten, close, renderCard, announce, showAgentThread,
+    };
   }
   function commentActions(comment) {
     const actions = node('div', 'annotation-actions');
@@ -340,6 +360,7 @@
     } }).focus();
   }
   function itemRow(kind, item) {
+    if (kind === 'agentThread') return agentUI().renderListItem(item, agentHelpers());
     const el = button('', () => kind === 'run' ? showRun(item.id) : showComment(item.id), 'annotation-list-item');
     el.append(node('span', 'annotation-list-label', kind === 'run' ? spansFor(item.id).some(span => span.origin === 'uncertain') ? 'AI? · Agent revised; exact span uncertain' : 'AI · Agent contribution' : 'C · ' + (item.resolved ? 'Resolved comment' : 'Comment') + (item.detached ? ' · Detached' : '')));
     el.append(node('span', '', shorten(kind === 'run' ? item.instruction || item.text || item.summary || 'Agent contribution' : item.body)));
@@ -356,21 +377,24 @@
   function renderList() {
     const filters = node('div', 'annotation-filters');
     const filter = node('select'); filter.id = 'annotation-filter'; filter.setAttribute('aria-label', 'Filter annotations');
-    [['all', 'All annotations'], ['open', 'Open comments'], ['resolved', 'Resolved comments'], ['detached', 'Detached comments'], ['agent', 'Agent contributions']].forEach(([value, label]) => { const option = node('option', '', label); option.value = value; filter.append(option); }); filter.value = listFilter;
-    const search = node('input'); search.type = 'search'; search.id = 'annotation-search'; search.placeholder = 'Search annotations'; search.setAttribute('aria-label', 'Search annotations'); search.value = listQuery;
+    [['all', 'All comments & runs'], ['agents', 'Agent runs'], ['open', 'Open comments'], ['resolved', 'Resolved comments'], ['detached', 'Detached comments'], ['agent', 'Agent contributions']].forEach(([value, label]) => { const option = node('option', '', label); option.value = value; filter.append(option); }); filter.value = listFilter;
+    const search = node('input'); search.type = 'search'; search.id = 'annotation-search'; search.placeholder = 'Search comments & agent runs'; search.setAttribute('aria-label', 'Search annotations'); search.value = listQuery;
     filters.append(filter, search); content.append(filters);
     const list = node('div', 'annotation-items'); list.id = 'annotation-items'; content.append(list);
     const draw = () => {
       list.replaceChildren(); const query = listQuery.toLocaleLowerCase();
       const items = [];
+      if (listFilter === 'all' || listFilter === 'agents') {
+        agentThreads().forEach(value => items.push({ kind: 'agentThread', value }));
+      }
       if (listFilter === 'all' || listFilter === 'agent') {
         const usedRuns = new Set(attributedSpans().map(span => text(span.runId)));
         asArray(state.runs).filter(run => usedRuns.has(text(run.id))).forEach(value => items.push({ kind: 'run', value }));
       }
-      if (listFilter !== 'agent') asArray(state.comments).filter(comment => listFilter === 'all' || listFilter === 'open' && !comment.resolved && !comment.detached || listFilter === 'resolved' && comment.resolved || listFilter === 'detached' && comment.detached).forEach(value => items.push({ kind: 'comment', value }));
-      const filtered = items.filter(item => !query || JSON.stringify([item.value.body, item.value.instruction, item.value.summary, item.value.provider, item.value.notes, item.value.replies]).toLocaleLowerCase().includes(query));
-      filtered.sort((a, b) => text(b.value.createdAt).localeCompare(text(a.value.createdAt)));
-      if (!filtered.length) list.append(node('p', 'annotation-empty', query ? 'No matching annotations.' : listFilter === 'all' ? 'No attribution or comments yet. Select text to add a comment.' : 'No annotations in this filter.'));
+      if (listFilter !== 'agent' && listFilter !== 'agents') asArray(state.comments).filter(comment => listFilter === 'all' || listFilter === 'open' && !comment.resolved && !comment.detached || listFilter === 'resolved' && comment.resolved || listFilter === 'detached' && comment.detached).forEach(value => items.push({ kind: 'comment', value }));
+      const filtered = items.filter(item => !query || JSON.stringify(item.value).toLocaleLowerCase().includes(query));
+      filtered.sort((a, b) => text(b.value.updatedAt || b.value.createdAt).localeCompare(text(a.value.updatedAt || a.value.createdAt)));
+      if (!filtered.length) list.append(node('p', 'annotation-empty', query ? 'No matching items.' : listFilter === 'all' ? 'No comments or agent runs yet.' : 'No items in this filter.'));
       filtered.forEach(item => list.append(itemRow(item.kind, item.value)));
     };
     filter.addEventListener('change', () => { listFilter = filter.value; draw(); });
@@ -458,6 +482,10 @@
     if ((changed && !isTypingInCard() && refreshableView) || runChanged) renderCard();
   }
   document.addEventListener('margins-annotations-changed', event => handleAnnotationsChanged(event.detail));
+  document.addEventListener('margins-threads-changed', () => {
+    paint();
+    if (!card.hidden && !isTypingInCard() && (view?.kind === 'list' || view?.kind === 'agentThread')) renderCard();
+  });
   scroll.addEventListener('scroll', schedulePaint, { passive: true });
   window.addEventListener('resize', () => { schedulePaint(); if (!card.hidden) place(); });
   if (window.ResizeObserver) { const observer = new ResizeObserver(schedulePaint); observer.observe(doc); observer.observe($('formatbar')); }
@@ -467,6 +495,6 @@
     if (readOnly !== wasReadOnly) { wasReadOnly = readOnly; if (view) renderCard(); }
     schedulePaint();
   }).observe(doc, { childList: true, subtree: true, characterData: true, attributes: true });
-  window.MarginsAnnotationUI = { compose, commentSelection: compose, setEnabled, refresh: schedulePaint, close, showRun, showComment, showList: () => open({ kind: 'list' }, browse), isEnabled: () => enabled };
+  window.MarginsAnnotationUI = { compose, commentSelection: compose, setEnabled, refresh: schedulePaint, close, showRun, showComment, showAgentThread, showAgentRuns, showList: () => open({ kind: 'list' }, browse), isEnabled: () => enabled };
   setEnabled(false); syncState(); schedulePaint();
 })();

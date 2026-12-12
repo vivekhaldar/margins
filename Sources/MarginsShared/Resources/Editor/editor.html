@@ -27,7 +27,7 @@
     <button class="btn" data-format="removeFormat" title="Clear inline formatting (⌘⌥0)" aria-label="Clear formatting">T<sub>x</sub></button>
     <span class="annotation-controls">
       <label class="annotation-toggle" for="annotation-toggle" title="Attribution &amp; comments"><input type="checkbox" id="annotation-toggle" aria-label="Attribution &amp; comments" aria-controls="annotation-layer annotation-card"><span class="fl">Attribution &amp; comments</span></label>
-      <button class="btn" id="annotation-list-button" title="Browse attribution and local comments" aria-haspopup="dialog" aria-expanded="false">Browse <span id="annotation-count"></span></button>
+      <button class="btn" id="annotation-list-button" title="Browse comments &amp; agent runs" aria-haspopup="dialog" aria-expanded="false">Browse <span id="annotation-count"></span></button>
     </span>
   </div>
   <span class="sp"></span>
@@ -114,6 +114,12 @@
   <textarea id="tin" rows="1" placeholder="Ask about this, or say how to change it…"></textarea>
   <div class="pf"><span id="tcloud" class="tcloud" hidden title="Using Cloud settings from the main composer">☁ Cloud</span>↩ send · ⇧↩ new line · Esc close · edits arrive as tracked changes</div>
 </div>
+<div class="runpop" id="runpop" role="status" aria-live="polite" hidden>
+  <div class="runhd"><span class="spin" aria-hidden="true"></span><span class="runprov" id="runprov"></span><button class="stop" id="runstop" type="button">Stop</button></div>
+  <div class="runinst" id="runinst"></div>
+  <div class="runact" id="runact"></div>
+  <div class="runsteps" id="runsteps"></div>
+</div>
 <script src="theme.js"></script>
 <script src="annotations-align.js"></script>
 <script src="annotations.js"></script>
@@ -126,7 +132,9 @@
 <script src="editor-links-media.js"></script>
 <script src="editor-threads-outline.js"></script>
 <script src="editor-find-keys.js"></script>
+<script src="run-progress.js"></script>
 <script src="editor.js"></script>
+<script src="annotations-agent-ui.js"></script>
 <script src="annotations-ui.js"></script>
 <script src="zen.js"></script>
 </body>

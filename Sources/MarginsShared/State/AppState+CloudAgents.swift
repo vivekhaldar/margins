@@ -67,7 +67,7 @@ public extension AppState {
             return
         }
         // Later messages stay anchored where the thread started, like local discussions.
-        let first = doc.intents.first { $0.kind == .instruction && $0.thread == thread }
+        let first = doc.intents.first { $0.kind == .instruction && ($0.thread ?? $0.id) == thread }
         let step = doc.nextStep
         submitCloud(message, thread: CloudThreadAnchor(
             id: thread,
@@ -78,20 +78,21 @@ public extension AppState {
         if doc.nextStep == step {
             // Launch was refused (e.g. no repo): drop the editor's optimistic "working" bubble.
             lastThreadsJSON = ""
+            lastWorkingRunsJSON = ""
             scheduleThreads()
         }
     }
 
     /// Direct `⌘↩` prompt on a document paragraph: follows the main composer's Local/Cloud setting.
-    func routeParagraphPrompt(_ raw: String, blockID: String) {
+    func routeParagraphPrompt(_ raw: String, blockID: String, quote: String? = nil) {
         if isCloudTarget {
-            submitCloud(raw, paragraphBlockID: blockID)
+            submitCloud(raw, paragraphBlockID: blockID, quote: quote)
         } else {
-            submit(raw, paragraphBlockID: blockID)
+            submit(raw, paragraphBlockID: blockID, quote: quote)
         }
     }
 
-    func submitCopilotCloud(_ raw: String, thread: CloudThreadAnchor?, paragraphBlockID: String?) {
+    func submitCopilotCloud(_ raw: String, thread: CloudThreadAnchor?, paragraphBlockID: String?, quote: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let repo = cloudRepo.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,13 +110,10 @@ public extension AppState {
         prepareAgentNotifications()
         let step = doc.nextStep
         doc.nextStep += 1
-        var intent = Intent(step: step, text: text, status: .working, provider: CloudInsertionPlan.provider)
-        if let thread {
-            intent.thread = thread.id
-            intent.quote = thread.quote
-            intent.focus = thread.focus
-            intent.anchor = thread.anchor
-        }
+        let intent = makeInstructionIntent(
+            step: step, text: text, provider: CloudInsertionPlan.provider,
+            thread: thread, paragraphBlockID: paragraphBlockID, quote: quote
+        )
         doc.intents.append(intent)
         let intentID = intent.id
         let session = documentSessionID

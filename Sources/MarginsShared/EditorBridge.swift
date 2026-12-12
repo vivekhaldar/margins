@@ -234,6 +234,8 @@ public final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationD
         _ = try? await call("window.margins.setZenMode(options)", ["options": options])
     }
     func setThreads(_ list: [[String: Any]]) async { _ = try? await call("window.margins.setThreads(list)", ["list": list]) }
+    func setWorkingRuns(_ list: [[String: Any]]) async { _ = try? await call("window.margins.setWorkingRuns(list)", ["list": list]) }
+    public func showAgentRuns() async { _ = try? await call("window.margins.showAgentRuns()") }
     func setConflicts(_ hunks: [ConflictHunk], remoteTimestamp: String?, canMergeWithAgent: Bool) async {
         var payload = Self.jsonObject(hunks) as? [[String: Any]] ?? []
         for idx in payload.indices {

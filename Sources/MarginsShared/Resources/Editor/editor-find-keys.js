@@ -219,7 +219,10 @@
     normalize();
     let block = paragraph;
     while (block.parentElement && block.parentElement !== doc) block = block.parentElement;
-    if (block.dataset.bid) post('submitParagraph', { text, blockId: block.dataset.bid });
+    if (block.dataset.bid) {
+      const quote = (block.innerText || block.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+      post('submitParagraph', { text, blockId: block.dataset.bid, quote });
+    }
   }
   function handleReviewKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || doc.classList.contains('ro')) return;

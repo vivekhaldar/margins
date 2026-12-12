@@ -43,14 +43,23 @@ public struct MarginsDocument: Codable, Equatable, Sendable {
         annotationRuns = try c.decodeIfPresent([AnnotationRun].self, forKey: .annotationRuns) ?? []
     }
 
-    /// Title = text of the first <h1>, else "Untitled".
+    /// Title = text of the first non-empty heading (<h1>–<h6>), else "Untitled".
     public var title: String {
-        guard let r = html.range(of: "<h1[^>]*>(.*?)</h1>", options: [.regularExpression, .caseInsensitive]) else {
+        guard let regex = try? NSRegularExpression(
+            pattern: "<h([1-6])(?:\\s[^>]*)?>(.*?)</h\\1>",
+            options: [.caseInsensitive, .dotMatchesLineSeparators]
+        ) else {
             return "Untitled"
         }
-        let inner = String(html[r]).replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        let t = inner.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? "Untitled" : t
+        let nsHTML = html as NSString
+        let range = NSRange(location: 0, length: nsHTML.length)
+        for match in regex.matches(in: html, options: [], range: range) {
+            let inner = nsHTML.substring(with: match.range(at: 2))
+                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            let trimmed = inner.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return "Untitled"
     }
 
     @discardableResult

@@ -24,11 +24,37 @@
   assert(workingStyle.animationName === 'working-shimmer' && workingStyle.animationDuration === '2.4s', 'Running paragraph uses the refinement shimmer');
   assert(api.html() === original, 'Working marker is excluded from saved HTML');
   assert(!api.getBlocks().blocks[1].html.includes('paragraph-working'), 'Working marker is excluded from agent context');
+  api.setWorkingRuns([{
+    step: 1,
+    provider: 'Claude Code',
+    instruction: 'Explain why this matters?',
+    activity: 'Reading repository files',
+    waiting: false,
+    steps: [{ id: 's1', title: 'Read file', detail: 'Sources/App.swift', status: 'running' }],
+  }]);
+  promptBlock.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+  const runpop = document.querySelector('#runpop');
+  assert(!runpop.hidden && runpop.textContent.includes('Claude Code'), 'Hovering working block shows provider in progress popover');
+  assert(runpop.textContent.includes('Reading repository files') && runpop.textContent.includes('Sources/App.swift'), 'Hover progress popover shows live activity and steps');
+  document.querySelector('#runstop').click();
+  const stopMsg = (window.__marginsLog || []).filter(m => m.type === 'stop').at(-1);
+  assert(stopMsg && stopMsg.step === 1, 'Clicking Stop in progress popover posts stop for the step');
+  api.setWorkingRuns([{
+    step: 1,
+    provider: 'Copilot Cloud',
+    instruction: 'Explain why this matters?',
+    activity: 'Copilot Cloud · In progress',
+    waiting: false,
+    canStop: false,
+    steps: [],
+  }]);
+  assert(document.querySelector('#runstop').hidden, 'Non-stoppable cloud runs hide Stop in progress popover');
   api.setParagraphWorking(2, blockId);
   api.setParagraphWorking(1, null);
   assert(promptBlock.classList.contains('paragraph-working'), 'One completed run does not clear another on the same block');
   api.setParagraphWorking(2, null);
   assert(!promptBlock.classList.contains('paragraph-working'), 'Ending the final run clears the marker without editing text');
+  assert(runpop.hidden, 'Ending the final run hides the progress popover');
   api.setParagraphWorking(1, blockId);
   const count = messages().length;
   key({repeat: true}); key({shiftKey: true}); key({isComposing: true});
