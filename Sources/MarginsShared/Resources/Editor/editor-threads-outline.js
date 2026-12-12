@@ -4,7 +4,7 @@
   const parts = (window.MarginsEditorParts = window.MarginsEditorParts || {});
   const $ = (s) => document.querySelector(s);
   const doc = $('#doc');
-  let post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine;
+  let post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine, getFolding;
   // ---------- outline ----------
   // A rail beside the page when there's room, otherwise a strip of ticks on the right edge that expands on hover.
   const outline = $('#outline'), otoc = $('#otoc'), oticks = $('#oticks'), scroller = $('#scroll');
@@ -54,6 +54,7 @@
   }
   function goHead(i) {
     const h = heads[i]; if (!h) return;
+    getFolding?.()?.reveal(h.el);
     const top = h.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 24;
     scroller.scrollTo({ top, behavior: 'smooth' });
     flash(h.el);
@@ -191,7 +192,10 @@
     openT = { id: th.id, quote: th.quote, focus: th.focus || [], anchor: th.anchor, range: null };
     openT.range = findQuote(openT);
     const el = (openT.range && openT.range.startContainer.parentElement) || byBid(th.anchor);
-    if (el) el.scrollIntoView({ block: 'center' });
+    if (el) {
+      getFolding?.()?.reveal(el);
+      el.scrollIntoView({ block: 'center' });
+    }
     showThread();
   }
   function showThread() {
@@ -244,7 +248,7 @@
   function renderWorkingMessage(m) {
     const a = bubble('ai working');
     a.innerHTML = '<span class="spin"></span><span class="act"></span>';
-    a.querySelector('.act').textContent = m.waiting ? 'Waiting for your permission — see the panel on the left' : (m.activity || 'Thinking…');
+    a.querySelector('.act').textContent = m.waiting ? 'Waiting for your permission — see the banner above' : (m.activity || 'Thinking…');
     if (m.step && !m.cloud) {
       const b = document.createElement('button');
       b.className = 'stop'; b.textContent = 'Stop';
@@ -343,7 +347,7 @@
     const stack = new Map();
     for (const t of threads) {
       const el = [t.anchor, ...(t.focus || [])].map((id) => id && byBid(id)).find(Boolean);
-      if (!el) continue;
+      if (!el || el.classList.contains('folded-hidden')) continue;
       const n = stack.get(el) || 0;
       stack.set(el, n + 1);
       const r = el.getBoundingClientRect();
@@ -391,7 +395,7 @@
   }
 
   parts.initThreadsOutline = (ctx) => {
-    ({post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine} = ctx);
+    ({post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop, closeRefine, getFolding} = ctx);
     return {
       scroller, tin, scheduleOutline, buildOutline, layoutOutline, setOutline,
       selInfo, hideChip, startThread, openThreadId, closeThread,

@@ -54,7 +54,8 @@
   <div id="findmarks" aria-hidden="true"></div>
   <div id="annotation-layer" hidden><div id="annotation-highlights" aria-hidden="true"></div><div id="annotation-markers" role="group" aria-label="Attribution and comment markers"></div></div>
   <article id="doc" contenteditable="true" spellcheck="true"
-           data-placeholder="Your document will appear here. Describe what you want to write in the panel on the left — or just start typing."></article>
+           data-placeholder="Start writing, or press ⌘↩ on a prompt to run an agent…"></article>
+  <div id="foldmarks" role="group" aria-label="Section folding"></div>
   <div id="tmarks"></div>
 </div>
 <nav class="outline" id="outline" aria-label="Outline">
@@ -118,6 +119,7 @@
 <script src="annotations.js"></script>
 <script src="tracked-diff.js"></script>
 <script src="formatting.js"></script>
+<script src="folding.js"></script>
 <script src="semantic-zoom.js"></script>
 <script src="conflicts.js"></script>
 <script src="editor-dom.js"></script>

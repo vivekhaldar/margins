@@ -4,7 +4,7 @@
   const parts = (window.MarginsEditorParts = window.MarginsEditorParts || {});
   const $ = (s) => document.querySelector(s);
   const doc = $('#doc'), pop = $('#pop'), popin = $('#popin'), scroller = $('#scroll');
-  let post, lurl, tin, chgs, normalize, resolve, resolveWhere, emitPending, flushEdits, openURL, editLink, selInfo, startThread, closeThread, threads;
+  let post, lurl, tin, chgs, normalize, resolve, resolveWhere, emitPending, flushEdits, openURL, editLink, selInfo, startThread, closeThread, threads, getFolding;
   // ---------- pointer ----------
   doc.addEventListener('mousedown', (e) => { if (e.target.closest('.tools')) e.preventDefault(); });
   doc.addEventListener('click', (e) => {
@@ -95,6 +95,7 @@
   function revealFind() {
     const range = findRanges[findIndex];
     if (!range) return;
+    getFolding?.()?.reveal(range.startContainer);
     const rect = range.getBoundingClientRect(), viewport = scroller.getBoundingClientRect();
     scroller.scrollBy({ top: rect.top - viewport.top - viewport.height / 2,
       left: rect.left < viewport.left || rect.right > viewport.right ? rect.left - viewport.left - 40 : 0 });
@@ -267,7 +268,7 @@
     ({
       post, lurl, tin, chgs, normalize,
       resolve, resolveWhere, emitPending, flushEdits, openURL, editLink,
-      selInfo, startThread, closeThread, threads,
+      selInfo, startThread, closeThread, threads, getFolding,
     } = ctx);
     return {
       openRefine, closeRefine, drawFind, updateFind, scheduleFind, showFind, findNext,

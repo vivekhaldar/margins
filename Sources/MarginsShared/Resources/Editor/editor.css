@@ -156,6 +156,14 @@ body:not(.outline-rail) .outline:hover .oticks{opacity:0}
 .askchip:hover{background:var(--acc)}
 .bubsvg{width:14px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;overflow:visible}
 #tmarks{position:absolute;left:0;top:0;width:0;height:0}
+#foldmarks{position:absolute;left:0;top:0;width:0;height:0}
+.foldmark{position:absolute;display:flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--mute);cursor:pointer;z-index:3;opacity:.38;user-select:none;-webkit-user-select:none;transition:opacity .12s,background-color .12s,color .12s,border-color .12s}
+.foldmark svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.foldmark:hover,.foldmark:focus-visible{opacity:1;color:var(--ink);background:var(--bg);border-color:var(--line)}
+.foldmark.folded{opacity:1;color:var(--acc);background:var(--accbg);border-color:var(--accline)}
+.foldmark.folded:hover{background:var(--accline);color:var(--ink)}
+#doc .folded-hidden{display:none !important}
+#doc .folded-heading::after{content:attr(data-fold-label);display:inline-block;margin-left:10px;padding:1px 8px;font:600 11px/1.4 var(--ui-font);letter-spacing:.01em;color:var(--acc);background:var(--accbg);border:1px solid var(--accline);border-radius:99px;vertical-align:middle;cursor:pointer;user-select:none;-webkit-user-select:none}
 .tmark{position:absolute;display:flex;align-items:center;gap:2px;height:22px;padding:0 3px;font:600 10px var(--ui-font);color:var(--acc);background:none;border:0;border-radius:6px;cursor:pointer;z-index:3;opacity:.75;user-select:none;-webkit-user-select:none;transition:opacity .12s,transform .12s}
 .tmark .bubsvg{width:18px;height:16px;fill:var(--accbg);stroke-width:1.5}
 .tmark .n{min-width:13px;height:13px;line-height:13px;padding:0 3px;border-radius:7px;background:var(--acc);color:var(--panel);text-align:center;font-size:9px;margin-left:-7px;margin-top:-10px}

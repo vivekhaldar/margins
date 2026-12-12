@@ -53,11 +53,12 @@
   }
 
   let previewState = null;
-  let links = null, threads = null, findKeys = null;
+  let links = null, threads = null, findKeys = null, folding = null;
   const domHelpers = window.MarginsEditorParts.initDom({
     doc, trackedDiff,
     getAnnotations: () => annotations,
     getPreviewState: () => previewState,
+    getFolding: () => folding,
     newBid, isChg, tops, chgs, byBid, insOf, delOf, drawParagraphRuns,
     tools: () => tools(),
   });
@@ -161,7 +162,10 @@
     annotations?.sync({origin: 'agent', runId: options.runId, parentRunId: options.parentRunId, silent: true});
     const els = touched.filter((n) => n.nodeType === 1 && n.isConnected);
     els.forEach(flash);
-    if (els[0] && !editingElsewhere) els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (els[0]) {
+      folding?.reveal(els[0]);
+      if (!editingElsewhere) els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
     emitPending();
     return { html: currentHTML(), annotations: annotations?.snapshot(), missing, changes: els.filter(isChg).length };
   }
@@ -360,13 +364,17 @@
     getAnnotations: () => annotations, captureAnnotationInput,
   });
   threads = window.MarginsEditorParts.initThreadsOutline({
-    $, doc, post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop: () => links.hideLinkPop(), closeRefine: () => findKeys?.closeRefine(),
+    $, doc, post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop: () => links.hideLinkPop(), closeRefine: () => findKeys?.closeRefine(), getFolding: () => folding,
+  });
+  folding = window.MarginsFolding?.create({
+    doc, scroller: threads.scroller, foldmarks: $('#foldmarks'), tops, byBid,
+    onLayoutChange: () => { threads.scheduleMarks(); findKeys?.scheduleFind(); },
   });
   findKeys = window.MarginsEditorParts.initFindAndKeys({
     $, doc, pop, popin, post, scroller: threads.scroller, lurl: links.lurl, tin: threads.tin,
     chgs, normalize, resolve, resolveWhere, emitPending, flushEdits,
     openURL: links.openURL, editLink: links.editLink,
-    selInfo: threads.selInfo, startThread: threads.startThread, closeThread: threads.closeThread, threads,
+    selInfo: threads.selInfo, startThread: threads.startThread, closeThread: threads.closeThread, threads, getFolding: () => folding,
   });
 
   previewState = window.MarginsSemanticZoom.create({
@@ -389,18 +397,10 @@
       clearTimeout(editTimer); editSecs = new Set(); editDirty = false;
       clearTimeout(revTimer); rev = {ok: 0, no: 0, secs: new Set()};
       state.annotationInput = null; state.annotationPaste = null;
-      previewState.reset();
-      paragraphRuns.clear();
-      formatting.reset();
-      threads.closeThread();
-      doc.innerHTML = html || '';
-      doc.contentEditable = 'true';
-      doc.classList.remove('ro');
+      previewState.reset(); folding?.reset(); paragraphRuns.clear(); formatting.reset(); threads.closeThread();
+      doc.innerHTML = html || ''; doc.contentEditable = 'true'; doc.classList.remove('ro');
       document.body.classList.remove('previewing');
-      bumpSeq();
-      normalize();
-      annotations?.load(annotationState);
-      emitPending();
+      bumpSeq(); normalize(); annotations?.load(annotationState); emitPending();
       return currentHTML();
     },
     setParagraphWorking(step, blockId) {
@@ -468,7 +468,7 @@
     showFind: (...a) => findKeys.showFind(...a), findNext: (...a) => findKeys.findNext(...a), editLink: () => links.editLink(),
     refineFailed(cid) { const ch = byCid(cid); if (ch) ch.classList.remove('refining'); },
     highlightStep: (step) => chgs().forEach((c) => c.classList.toggle('peek', step != null && c.dataset.step === String(step))),
-    revealStep(step) { const c = select({ step })[0]; if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(c); } },
+    revealStep(step) { const c = select({ step })[0]; if (c) { folding?.reveal(c); c.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(c); } },
     preview,
     endPreview,
     setSemanticZoomLoading: previewState.setSemanticZoomLoading,
@@ -482,7 +482,7 @@
     startThreadFromSelection: () => { const info = threads.selInfo(); if (info) threads.startThread(info); },
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
-  Object.assign(window.margins, conflicts?.api);
+  Object.assign(window.margins, conflicts?.api, folding?.api);
 
   normalize();
   if (window.MarginsAnnotationEngine) {

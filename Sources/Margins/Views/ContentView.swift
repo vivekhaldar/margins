@@ -1,4 +1,3 @@
-import AppKit
 import MarginsCore
 import MarginsShared
 import SwiftUI
@@ -10,50 +9,10 @@ struct ContentView: View {
     @StateObject private var showLibraryPicker = Local(false)
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var intentWidth = Local<CGFloat>(340)
-
-    private static let defaultIntentWidth: CGFloat = 340
-    private static let dividerHitWidth: CGFloat = 11
 
     var body: some View {
-        GeometryReader { geo in
-            let maxIntent = max(220, geo.size.width - 360)
-            let paneWidth = min(max(intentWidth.value, 220), maxIntent)
-            HStack(spacing: 0) {
-                IntentPane()
-                    .environment(\.interfaceZoom, state.zoom)
-                    .environment(\.uiFontFamily, state.effectiveFontPreferences.uiFont)
-                    .uiFont(.body)
-                    .frame(width: paneWidth)
-                    .frame(width: state.zenMode ? 0 : paneWidth, alignment: .trailing)
-                    .opacity(state.zenMode ? 0 : 1)
-                    .clipped()
-                    .disabled(state.zenMode || state.semanticZoomStop.rawValue < 100)
-                    .allowsHitTesting(!state.zenMode && state.semanticZoomStop.rawValue == 100)
-                    .accessibilityHidden(state.zenMode)
-                if !state.zenMode {
-                    Rectangle()
-                        .fill(state.resolvedTheme.swiftUIColor("line"))
-                        .frame(width: 1)
-                        .transition(.opacity)
-                }
-                editorColumn
-            }
-            .overlay(alignment: .leading) {
-                if !state.zenMode {
-                    SplitDivider(
-                        width: $intentWidth.value,
-                        displayedWidth: paneWidth,
-                        range: 220...maxIntent,
-                        defaultWidth: Self.defaultIntentWidth,
-                        hitWidth: Self.dividerHitWidth
-                    )
-                    .padding(.leading, max(0, paneWidth - (Self.dividerHitWidth - 1) / 2))
-                    .transition(.opacity)
-                }
-            }
+        editorColumn
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: state.zenMode)
-        }
         .sheet(isPresented: $showLibraryPicker.value) {
             LibraryPickerView(sync: sync, onDismiss: { showLibraryPicker.value = false })
         }
@@ -138,6 +97,11 @@ struct ContentView: View {
             }
             if state.semanticZoomStop.rawValue < 100 {
                 SemanticZoomBanner()
+                    .environment(\.interfaceZoom, state.zoom)
+                    .environment(\.uiFontFamily, state.effectiveFontPreferences.uiFont)
+            }
+            ForEach(state.permissionAsks.values.sorted(by: { $0.step < $1.step })) { ask in
+                PermissionBanner(ask: ask)
                     .environment(\.interfaceZoom, state.zoom)
                     .environment(\.uiFontFamily, state.effectiveFontPreferences.uiFont)
             }
@@ -263,152 +227,39 @@ struct PreviewBanner: View {
     }
 }
 
-private struct SplitDivider: View {
-    @Binding var width: CGFloat
-    let displayedWidth: CGFloat
-    let range: ClosedRange<CGFloat>
-    let defaultWidth: CGFloat
-    let hitWidth: CGFloat
-    @Environment(\.marginsTheme) private var theme
-    @StateObject private var isHovering = Local(false)
-    @StateObject private var isDragging = Local(false)
-
-    private var isActive: Bool { isHovering.value || isDragging.value }
+private struct PermissionBanner: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.interfaceZoom) private var zoom
+    let ask: PermissionAsk
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(isActive ? theme.swiftUIColor("accent").opacity(isDragging.value ? 0.85 : 0.45) : .clear)
-                .frame(width: isActive ? 3 : 1)
-            Capsule()
-                .fill(
-                    isActive
-                        ? theme.swiftUIColor("accent").opacity(isDragging.value ? 1.0 : 0.85)
-                        : theme.swiftUIColor("mutedInk").opacity(0.35)
-                )
-                .frame(width: isActive ? 4 : 3, height: isActive ? 36 : 28)
-            SplitResizeHandle(
-                width: displayedWidth,
-                range: range,
-                defaultWidth: defaultWidth,
-                onWidthChange: { width = $0 },
-                onHoverChange: { isHovering.value = $0 },
-                onDragChange: { isDragging.value = $0 }
-            )
+        HStack(spacing: 10) {
+            Image(systemName: ask.request.kind.symbol)
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(ask.request.title)
+                    .uiFont(.callout, weight: .semibold)
+                    .lineLimit(1)
+                if !ask.request.detail.isEmpty {
+                    Text(ask.request.detail)
+                        .uiFont(.caption, design: .monospaced)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+            }
+            Spacer()
+            Button("Allow") { state.answerPermission(step: ask.step, .allowOnce) }
+            Button("Allow all") { state.answerPermission(step: ask.step, .allowAlways) }
+                .help("Allow this and similar actions for the rest of this instruction")
+            Button("Deny") { state.answerPermission(step: ask.step, .deny) }
         }
-        .frame(width: hitWidth)
-        .frame(maxHeight: .infinity)
-        .animation(.easeOut(duration: 0.12), value: isActive)
+        .uiFont(.callout)
+        .controlSize(UITypography.controlSize(for: zoom))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.08))
+        .overlay(Divider(), alignment: .bottom)
     }
 }
 
-/// AppKit-backed resize hit area so the divider sits above WKWebView and tracks cursor/drag reliably.
-private struct SplitResizeHandle: NSViewRepresentable {
-    let width: CGFloat
-    let range: ClosedRange<CGFloat>
-    let defaultWidth: CGFloat
-    let onWidthChange: (CGFloat) -> Void
-    let onHoverChange: (Bool) -> Void
-    let onDragChange: (Bool) -> Void
-
-    func makeNSView(context: Context) -> SplitResizeNSView {
-        let view = SplitResizeNSView()
-        sync(view)
-        return view
-    }
-
-    func updateNSView(_ nsView: SplitResizeNSView, context: Context) {
-        sync(nsView)
-    }
-
-    private func sync(_ view: SplitResizeNSView) {
-        view.currentWidth = width
-        view.range = range
-        view.defaultWidth = defaultWidth
-        view.onWidthChange = onWidthChange
-        view.onHoverChange = onHoverChange
-        view.onDragChange = onDragChange
-    }
-}
-
-private final class SplitResizeNSView: NSView {
-    var currentWidth: CGFloat = 340
-    var range: ClosedRange<CGFloat> = 220...600
-    var defaultWidth: CGFloat = 340
-    var onWidthChange: ((CGFloat) -> Void)?
-    var onHoverChange: ((Bool) -> Void)?
-    var onDragChange: ((Bool) -> Void)?
-
-    private var trackingArea: NSTrackingArea?
-    private var dragStartScreenX: CGFloat = 0
-    private var dragStartWidth: CGFloat = 0
-    private var isDragging = false
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let existing = trackingArea { removeTrackingArea(existing) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onHoverChange?(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        if !isDragging { onHoverChange?(false) }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
-            let clamped = min(max(defaultWidth, range.lowerBound), range.upperBound)
-            currentWidth = clamped
-            onWidthChange?(clamped)
-            return
-        }
-        dragStartScreenX = NSEvent.mouseLocation.x
-        dragStartWidth = currentWidth
-        isDragging = true
-        onDragChange?(true)
-        NSCursor.resizeLeftRight.set()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isDragging else { return }
-        let proposed = dragStartWidth + (NSEvent.mouseLocation.x - dragStartScreenX)
-        let clamped = min(max(proposed, range.lowerBound), range.upperBound)
-        currentWidth = clamped
-        onWidthChange?(clamped)
-        NSCursor.resizeLeftRight.set()
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isDragging else { return }
-        isDragging = false
-        onDragChange?(false)
-        let point = convert(event.locationInWindow, from: nil)
-        onHoverChange?(bounds.contains(point))
-        window?.invalidateCursorRects(for: self)
-    }
-
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil {
-            isDragging = false
-            onDragChange?(false)
-            onHoverChange?(false)
-        }
-    }
-}

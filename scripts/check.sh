@@ -95,6 +95,8 @@ if [[ "$LINT_ONLY" == "false" ]]; then
     node scripts/test-formatting.js
     echo "==> [check] node scripts/test-zen.js"
     node scripts/test-zen.js
+    echo "==> [check] node scripts/test-folding.js"
+    node scripts/test-folding.js
     echo "==> [check] node scripts/test-semantic-zoom.js"
     node scripts/test-semantic-zoom.js
   elif [[ "$IS_CI" == "true" ]]; then

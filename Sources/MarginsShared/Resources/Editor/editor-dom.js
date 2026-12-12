@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const parts = (window.MarginsEditorParts = window.MarginsEditorParts || {});
-  let doc, trackedDiff, getAnnotations, getPreviewState, newBid, isChg, tops, chgs, byBid, insOf, delOf, drawParagraphRuns, tools;
+  let doc, trackedDiff, getAnnotations, getPreviewState, getFolding, newBid, isChg, tops, chgs, byBid, insOf, delOf, drawParagraphRuns, tools;
   // ---------- html hygiene ----------
   const INLINE = new Set(['A', 'B', 'STRONG', 'I', 'EM', 'CODE', 'SPAN', 'U', 'S', 'SUB', 'SUP', 'MARK', 'SMALL', 'BR', 'IMG']);
   const KEEP_ATTRS = new Set(['href', 'src', 'alt', 'colspan', 'rowspan', 'start', 'data-task']);
@@ -132,6 +132,7 @@
     });
     drawParagraphRuns();
     trackedDiff?.refresh();
+    getFolding?.()?.refresh();
     doc.classList.toggle('empty', !doc.textContent.trim() && !doc.querySelector('img,hr,table'));
   }
 
@@ -143,6 +144,11 @@
     c.querySelectorAll('.conflict-hidden').forEach((x) => {
       x.classList.remove('conflict-hidden');
       x.removeAttribute('data-conflict-id');
+      if (!x.className) x.removeAttribute('class');
+    });
+    c.querySelectorAll('.folded-heading,.folded-hidden').forEach((x) => {
+      x.classList.remove('folded-heading', 'folded-hidden');
+      x.removeAttribute('data-fold-label');
       if (!x.className) x.removeAttribute('class');
     });
     c.querySelectorAll('.sel,.cur,.peek,.flash,.refining,.paragraph-working').forEach((x) => {
@@ -165,7 +171,7 @@
   }
 
   parts.initDom = (ctx) => {
-    ({doc, trackedDiff, getAnnotations, getPreviewState, newBid, isChg, tops, chgs, byBid, insOf, delOf, drawParagraphRuns, tools} = ctx);
+    ({doc, trackedDiff, getAnnotations, getPreviewState, getFolding, newBid, isChg, tops, chgs, byBid, insOf, delOf, drawParagraphRuns, tools} = ctx);
     return {
       SAFE_IMG, keepAttr, sanitize, squash, syncChecklists, blocksFrom, clean,
       blockHTML, blockState, editConflict, normalize, currentHTML, sectionOf,

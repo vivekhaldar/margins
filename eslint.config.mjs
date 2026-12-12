@@ -52,6 +52,7 @@ export default [
         MarginsAnnotationAlignment: "writable",
         MarginsAnnotationUI: "writable",
         MarginsFormatting: "writable",
+        MarginsFolding: "writable",
         MarginsTrackedDiff: "writable",
         MarginsTheme: "writable",
         MarginsZen: "writable",
