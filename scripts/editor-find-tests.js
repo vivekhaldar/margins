@@ -36,9 +36,45 @@
   assert(document.querySelector('#doc').contentEditable === 'false', 'Preview stays read-only');
   api.endPreview(); query('alpha'); assert(count() === '1 of 2', 'Search refreshes after preview');
   document.querySelector('#doc p').firstChild.textContent = 'Changed ';
+  const doc = document.querySelector('#doc');
+  const sendKey = (keyVal, opts = {}) => doc.dispatchEvent(new KeyboardEvent('keydown', {
+    key: keyVal, metaKey: true, ctrlKey: true, bubbles: true, cancelable: true, ...opts,
+  }));
+  const caretBlockText = () => {
+    let n = getSelection().anchorNode;
+    n = n && (n.nodeType === 1 ? n : n.parentElement);
+    while (n && n.parentElement !== doc) n = n.parentElement;
+    return n ? n.textContent : '';
+  };
   return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
     try {
       assert(count() === '1 of 1', 'Search refreshes after editing');
+      key('Escape');
+      api.load('<h1>Top</h1><p>Intro</p><h2>Sub A</h2><p>Body A</p><h3>Deep</h3><p>Leaf</p><h2>Sub B</h2><p>Body B</p>');
+      doc.focus();
+      getSelection().collapse(doc.querySelectorAll('p')[0], 0);
+      sendKey('ArrowDown');
+      assert(caretBlockText() === 'Sub A', '⌃⌘↓ moves from intro paragraph to Sub A');
+      sendKey('ArrowLeft');
+      const subABid = doc.querySelectorAll('h2')[0].dataset.bid;
+      assert(api.isFolded(subABid), '⌃⌘← folds current heading Sub A');
+      sendKey('ArrowDown');
+      assert(caretBlockText() === 'Sub B', '⌃⌘↓ skips folded Deep heading and lands on Sub B');
+      sendKey('ArrowUp');
+      assert(caretBlockText() === 'Sub A', '⌃⌘↑ moves back to folded Sub A');
+      sendKey('ArrowRight');
+      assert(!api.isFolded(subABid), '⌃⌘→ unfolds Sub A');
+      sendKey('ArrowDown');
+      assert(caretBlockText() === 'Deep', '⌃⌘↓ enters unfolded Deep heading');
+      sendKey('/', {code: 'Slash'});
+      const deepBid = doc.querySelector('h3').dataset.bid;
+      assert(api.isFolded(deepBid), '⌃⌘/ toggles fold on Deep');
+      sendKey('/', {code: 'Slash'});
+      assert(!api.isFolded(deepBid), '⌃⌘/ toggles unfold on Deep');
+      sendKey('ArrowLeft', {shiftKey: true});
+      assert(api.isFolded(doc.querySelector('h1').dataset.bid) && api.isFolded(subABid), '⌃⇧⌘← folds all sections');
+      sendKey('ArrowRight', {shiftKey: true});
+      assert(!api.isFolded(doc.querySelector('h1').dataset.bid) && !api.isFolded(subABid), '⌃⇧⌘→ unfolds all sections');
       resolve('Editor find checks passed');
     } catch (error) { resolve('FAIL: ' + error.message); }
   })));

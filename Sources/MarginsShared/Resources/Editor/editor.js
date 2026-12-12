@@ -367,7 +367,7 @@
     $, doc, post, tops, isChg, insOf, clean, byBid, flash, hideLinkPop: () => links.hideLinkPop(), closeRefine: () => findKeys?.closeRefine(), getFolding: () => folding,
   });
   folding = window.MarginsFolding?.create({
-    doc, scroller: threads.scroller, foldmarks: $('#foldmarks'), tops, byBid,
+    doc, scroller: threads.scroller, foldmarks: $('#foldmarks'), tops, byBid, flash,
     onLayoutChange: () => { threads.scheduleMarks(); findKeys?.scheduleFind(); },
   });
   findKeys = window.MarginsEditorParts.initFindAndKeys({

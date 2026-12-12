@@ -70,6 +70,7 @@ struct MarginsApp: App {
                     .disabled(state.semanticZoomStop.rawValue < 100)
             }
             semanticZoomCommands
+            headingAndFoldCommands
             CommandGroup(before: .toolbar) {
                 Button("Zoom In") { state.zoomIn() }.keyboardShortcut("+")
                 Button("Zoom Out") { state.zoomOut() }.keyboardShortcut("-")
@@ -147,6 +148,32 @@ struct MarginsApp: App {
             Button("Full Document") { state.setSemanticZoom(.full) }
                 .keyboardShortcut("0", modifiers: [.command, .option])
                 .disabled(state.semanticZoomStop.rawValue == 100)
+            Divider()
+        }
+    }
+
+    private var headingAndFoldCommands: some Commands {
+        CommandGroup(before: .toolbar) {
+            Button("Previous Heading") { Task { await state.editor.navigateHeading(delta: -1) } }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+            Button("Next Heading") { Task { await state.editor.navigateHeading(delta: 1) } }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+            Divider()
+            Button("Fold Section") { Task { await state.editor.foldCurrent() } }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .control])
+                .disabled(state.semanticZoomStop.rawValue < 100)
+            Button("Unfold Section") { Task { await state.editor.unfoldCurrent() } }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .control])
+                .disabled(state.semanticZoomStop.rawValue < 100)
+            Button("Toggle Fold") { Task { await state.editor.toggleFoldCurrent() } }
+                .keyboardShortcut("/", modifiers: [.command, .control])
+                .disabled(state.semanticZoomStop.rawValue < 100)
+            Button("Fold All Sections") { Task { await state.editor.foldAll() } }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .control, .shift])
+                .disabled(state.semanticZoomStop.rawValue < 100)
+            Button("Unfold All Sections") { Task { await state.editor.unfoldAll() } }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .control, .shift])
+                .disabled(state.semanticZoomStop.rawValue < 100)
             Divider()
         }
     }

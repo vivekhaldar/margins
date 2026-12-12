@@ -293,6 +293,14 @@ public final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationD
     public func findNext(backward: Bool = false) async {
         _ = try? await call("window.margins.findNext(backward)", ["backward": backward])
     }
+    public func navigateHeading(delta: Int) async {
+        _ = try? await call("window.margins.navigateHeading(delta)", ["delta": delta])
+    }
+    public func foldCurrent() async { _ = try? await call("window.margins.foldCurrent()") }
+    public func unfoldCurrent() async { _ = try? await call("window.margins.unfoldCurrent()") }
+    public func toggleFoldCurrent() async { _ = try? await call("window.margins.toggleFoldCurrent()") }
+    public func foldAll() async { _ = try? await call("window.margins.foldAll()") }
+    public func unfoldAll() async { _ = try? await call("window.margins.unfoldAll()") }
     public func format(_ command: String) async {
         focusEditor()
         _ = try? await call("window.margins.format(command)", ["command": command])

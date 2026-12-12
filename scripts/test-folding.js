@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const loadEditorScript = require('./load-editor-script');
 
-const {computeFoldState, headingLevel} = loadEditorScript('folding.js').MarginsFolding;
+const {computeFoldState, headingLevel, findNextHeading, findFoldTarget} = loadEditorScript('folding.js').MarginsFolding;
 
 const blocks = [
   {id: 'b1', level: 1}, // H1
@@ -62,5 +62,34 @@ assert.equal(headingLevel({
     children: [{tagName: 'H2'}],
   }),
 }), 2);
+
+assert.equal(headingLevel({nodeType: 1, tagName: 'H4', classList: {contains: () => false}}), 0, 'H4 not foldable');
+assert.equal(headingLevel({nodeType: 1, tagName: 'H4', classList: {contains: () => false}}, 6), 4, 'H4 navigable');
+
+// findNextHeading checks
+const navOpen = open.map((b) => ({id: b.id, navLevel: b.level, hidden: b.hidden}));
+assert.equal(findNextHeading(navOpen, -1, 1)?.id, 'b1', 'no caret next jumps to first heading');
+assert.equal(findNextHeading(navOpen, -1, -1)?.id, 'b8', 'no caret prev jumps to last heading');
+assert.equal(findNextHeading(navOpen, 1, 1)?.id, 'b3', 'from paragraph, next jumps to following heading');
+assert.equal(findNextHeading(navOpen, 1, -1)?.id, 'b1', 'from paragraph, prev jumps to enclosing heading');
+assert.equal(findNextHeading(navOpen, 2, 1)?.id, 'b5', 'from H2, next jumps to H3');
+assert.equal(findNextHeading(navOpen, 0, -1), null, 'at first heading, prev is null');
+assert.equal(findNextHeading(navOpen, 7, 1), null, 'at last heading, next is null');
+
+// findNextHeading skips headings hidden inside folded sections
+const navFoldH2 = foldH2.map((b) => ({id: b.id, navLevel: b.level, hidden: b.hidden}));
+assert.equal(findNextHeading(navFoldH2, 2, 1)?.id, 'b7', 'skips hidden H3 inside folded H2');
+assert.equal(findNextHeading(navFoldH2, 6, -1)?.id, 'b3', 'prev from b7 skips hidden H3 and lands on folded H2');
+
+// findFoldTarget checks
+assert.equal(findFoldTarget(open, 'b4', 'fold'), 'b3', 'fold from paragraph targets enclosing H2');
+assert.equal(findFoldTarget(open, 'b3', 'fold'), 'b3', 'fold on open H2 targets H2');
+assert.equal(findFoldTarget(foldH2, 'b3', 'fold'), 'b1', 'fold on already-folded H2 walks up to parent H1');
+assert.equal(findFoldTarget(open, 'b7', 'fold'), 'b1', 'fold on empty H2 walks up to parent H1');
+assert.equal(findFoldTarget(foldH2, 'b3', 'unfold'), 'b3', 'unfold on folded H2 targets H2');
+assert.equal(findFoldTarget(foldH2, 'b4', 'unfold'), 'b3', 'unfold from hidden block targets folded H2');
+assert.equal(findFoldTarget(open, 'b4', 'unfold'), null, 'unfold on open section is a no-op');
+assert.equal(findFoldTarget(open, 'b4', 'toggle'), 'b3', 'toggle from paragraph targets enclosing H2');
+assert.equal(findFoldTarget(foldH2, 'b3', 'toggle'), 'b3', 'toggle on folded H2 targets H2');
 
 console.log('folding checks passed');

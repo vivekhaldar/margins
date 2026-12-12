@@ -240,7 +240,24 @@
     return target === popin || target === lurl || target === tin ||
       Boolean(target.closest('input,textarea,select,[role="dialog"],[role="menu"]'));
   }
+  function handleHeadingFoldShortcut(e) {
+    if (!e.metaKey || !e.ctrlKey || e.altKey) return false;
+    const folding = getFolding?.();
+    if (!folding) return false;
+    if (e.shiftKey) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); folding.foldAll(); return true; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); folding.unfoldAll(); return true; }
+      return false;
+    }
+    if (e.key === 'ArrowUp') { e.preventDefault(); folding.navigateHeading(-1); return true; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); folding.navigateHeading(1); return true; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); folding.foldCurrent(); return true; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); folding.unfoldCurrent(); return true; }
+    if (e.key === '/' || e.code === 'Slash') { e.preventDefault(); folding.toggleFoldCurrent(); return true; }
+    return false;
+  }
   function handleCommandShortcut(e) {
+    if (handleHeadingFoldShortcut(e)) return true;
     const cmdOnly = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
     if (e.key === 'Enter' && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && doc.contains(e.target)) {
       submitParagraphShortcut(e); return true;
