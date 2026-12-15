@@ -78,10 +78,18 @@ if [[ "$LINT_ONLY" == "false" ]]; then
     swift build
     echo "==> [check] swift run MarginsSelfTest"
     swift run MarginsSelfTest
+    echo "==> [check] swift run MarginsAppSelfTest"
+    swift run MarginsAppSelfTest
     echo "==> [check] swift scripts/test-editor-semantic-zoom.swift"
     swift scripts/test-editor-semantic-zoom.swift
     echo "==> [check] swift scripts/test-editor-threads.swift"
     swift scripts/test-editor-threads.swift
+    for suite in conflicts run-progress links-media agent-ui; do
+      echo "==> [check] swift scripts/test-editor-${suite}.swift"
+      swift "scripts/test-editor-${suite}.swift"
+    done
+    echo "==> [check] python3 scripts/test-cli.py"
+    python3 scripts/test-cli.py
     echo "==> [check] python3 scripts/test-update-restart.py"
     python3 scripts/test-update-restart.py
   else

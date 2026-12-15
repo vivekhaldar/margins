@@ -1,11 +1,11 @@
 // Shared WKWebView test harness for all Margins editor verification suites.
-// Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations> [args...]
+// Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations|conflicts|progress|links|agentui> [args...]
 import AppKit
 import WebKit
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard let suite = args.first else {
-    print("Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations> [args...]")
+    print("Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations|conflicts|progress|links|agentui> [args...]")
     exit(2)
 }
 let suiteArgs = Array(args.dropFirst())
@@ -202,6 +202,10 @@ final class RunnerDelegate: NSObject, WKNavigationDelegate {
                 case "format": try await runSimpleSuite(script: "editor-format-tests.js", expected: "Editor formatting checks passed")
                 case "paragraph": try await runSimpleSuite(script: "editor-paragraph-tests.js", expected: "Editor paragraph checks passed")
                 case "threads": try await runSimpleSuite(script: "editor-threads-tests.js", expected: "Editor threads checks passed")
+                case "conflicts": try await runSimpleSuite(script: "editor-conflicts-tests.js", expected: "Editor conflicts checks passed")
+                case "progress": try await runSimpleSuite(script: "editor-run-progress-tests.js", expected: "Editor run progress checks passed")
+                case "links": try await runSimpleSuite(script: "editor-links-media-tests.js", expected: "Editor links and media checks passed")
+                case "agentui": try await runSimpleSuite(script: "editor-agent-ui-tests.js", expected: "Editor agent UI checks passed")
                 case "typing": try await runTypingSuite()
                 case "concurrency": try await runConcurrencySuite()
                 case "diff": try await runDiffSuite()

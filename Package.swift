@@ -24,5 +24,11 @@ let package = Package(
         .executableTarget(name: "MarginsCLI", dependencies: ["MarginsCore"]),
         // Command Line Tools ship without XCTest / swift-testing macros, so tests run as an executable.
         .executableTarget(name: "MarginsSelfTest", dependencies: ["MarginsCore"], path: "Tests/MarginsSelfTest"),
+        // App-layer checks for MarginsShared (AppState and helpers), also a plain executable.
+        .executableTarget(
+            name: "MarginsAppSelfTest",
+            dependencies: ["MarginsCore", "MarginsShared"],
+            path: "Tests/MarginsAppSelfTest"
+        ),
     ]
 )
