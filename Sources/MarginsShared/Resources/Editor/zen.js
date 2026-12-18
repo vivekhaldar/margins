@@ -56,7 +56,7 @@
     pendingBtn.textContent = `${pending} pending`;
   }
   const scheduleCounts = () => { if (state.enabled && !countTimer) countTimer = setTimeout(refreshCounts, 250); };
-  const observer = new MutationObserver(scheduleCounts);
+  const observer = new MutationObserver(records => { if (!root.MarginsLiveApps?.internal(records)) scheduleCounts(); });
 
   function topBlock(node) {
     while (node && node.parentNode !== doc) node = node.parentNode;

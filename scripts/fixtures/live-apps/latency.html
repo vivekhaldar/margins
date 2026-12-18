@@ -1,0 +1,58 @@
+<figure data-app="latency">
+<style>
+figure[data-app="latency"] .lat-row{display:flex;gap:14px;align-items:center;font:14px/1.4 sans-serif;margin-bottom:6px}
+figure[data-app="latency"] input[type=range]{flex:1;max-width:360px}
+figure[data-app="latency"] output{font-variant-numeric:tabular-nums;font-weight:600;min-width:3ch}
+figure[data-app="latency"] canvas{display:block;width:100%;max-width:640px;height:auto;background:#fff;border:1px solid #9994;border-radius:6px}
+figure[data-app="latency"] .lat-stats{font:13px/1.5 sans-serif;margin-top:6px;font-variant-numeric:tabular-nums}
+figure[data-app="latency"] p{color:#1d4ed8}
+</style>
+<div class="lat-row"><label for="lat-b">Batch size</label><input id="lat-b" type="range" min="1" max="256" value="32"><output>32</output></div>
+<canvas width="640" height="260"></canvas>
+<p class="lat-stats"></p>
+<script>
+(() => {
+  const root = document.currentScript.closest('figure');
+  const slider = root.querySelector('input'), out = root.querySelector('output');
+  const canvas = root.querySelector('canvas'), stats = root.querySelector('.lat-stats');
+  const ctx = canvas.getContext('2d');
+  const NETWORK_MS = 0;
+  const ARRIVALS = 600, SETUP_MS = 2, PER_ITEM_MS = 0.25;
+  // Requests wait for a batch to fill, queue for the server, then are served together.
+  function model(b) {
+    const service = SETUP_MS + PER_ITEM_MS * b;
+    const capacity = 1000 * b / service;
+    const rho = Math.min(ARRIVALS / capacity, 0.98);
+    const fill = 1000 * (b - 1) / (2 * ARRIVALS);
+    const queue = service * rho / (2 * (1 - rho));
+    return {p50: NETWORK_MS + fill + queue * 0.7 + service, p99: NETWORK_MS + 2 * fill + queue * 4.6 + service,
+      throughput: Math.min(capacity, ARRIVALS), saturated: ARRIVALS / capacity >= 0.98};
+  }
+  const W = canvas.width, H = canvas.height, L = 52, R = 16, T = 14, B = 30, MAX = 160;
+  const x = b => L + (W - L - R) * Math.log2(b) / 8;
+  const y = ms => T + (H - T - B) * (1 - Math.min(ms, MAX) / MAX);
+  function line(key, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    for (let b = 1; b <= 256; b++) { const p = model(b)[key]; b === 1 ? ctx.moveTo(x(b), y(p)) : ctx.lineTo(x(b), y(p)); }
+    ctx.stroke();
+  }
+  function draw() {
+    const b = +slider.value, m = model(b);
+    out.textContent = b;
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = '11px sans-serif'; ctx.fillStyle = '#555'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1;
+    for (let ms = 0; ms <= MAX; ms += 40) { ctx.beginPath(); ctx.moveTo(L, y(ms)); ctx.lineTo(W - R, y(ms)); ctx.stroke(); ctx.fillText(ms + ' ms', 6, y(ms) + 4); }
+    for (let k = 0; k <= 8; k++) ctx.fillText(String(2 ** k), x(2 ** k) - 6, H - 10);
+    line('p50', '#2563eb'); line('p99', '#dc2626');
+    ctx.strokeStyle = '#111'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(x(b), T); ctx.lineTo(x(b), H - B); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#2563eb'; ctx.fillText('p50', W - R - 60, T + 12); ctx.fillStyle = '#dc2626'; ctx.fillText('p99', W - R - 30, T + 12);
+    stats.textContent = `batch ${b}: p50 ${m.p50.toFixed(1)} ms · p99 ${m.p99.toFixed(1)} ms · throughput ${Math.round(m.throughput)} req/s` +
+      (m.saturated ? ' · server saturated' : '');
+  }
+  slider.addEventListener('input', draw);
+  draw();
+  window.__latencyRuns = (window.__latencyRuns || 0) + 1;
+})();
+</script>
+<figcaption>Latency vs. batch size: a small queueing model with 600 req/s arriving.</figcaption>
+</figure>

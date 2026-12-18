@@ -108,7 +108,7 @@
     const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let node; (node = walker.nextNode());) {
       if (node.nodeType === 1) { if (node.tagName === 'BR') group = null; continue; }
-      if (node.parentElement.closest('.tools,.rb,script,style,[hidden]') || !node.parentElement.getClientRects().length) continue;
+      if (node.parentElement.closest('.tools,.rb,script,style,[hidden],figure[data-app]') || !node.parentElement.getClientRects().length) continue;
       const removal = node.parentElement.closest('.diff-removed');
       if (removal) {
         if (!removalGroups.has(removal)) { const value = {text: '', nodes: []}; removalGroups.set(removal, value); groups.push(value); }
@@ -192,7 +192,7 @@
       e.stopImmediatePropagation();
     }
   }, true);
-  new MutationObserver(scheduleFind).observe(doc, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(records => { if (!window.MarginsLiveApps?.internal(records)) scheduleFind(); }).observe(doc, { childList: true, characterData: true, subtree: true });
   new ResizeObserver(scheduleFind).observe(doc);
   scroller.addEventListener('scroll', scheduleFind, true);
   window.addEventListener('resize', scheduleFind);

@@ -122,11 +122,19 @@
   const ANNOTATION_CLIPBOARD = 'application/x-margins-attribution+json';
   function cleanSelectionHTML(range) {
     const container = document.createElement('div'); container.appendChild(range.cloneContents());
-    window.MarginsTrackedDiff?.strip(container);
+    // Copied apps carry their source (data-app-src survives partial clones), not their live DOM.
+    const copy = window.MarginsLiveApps?.inertClone(container) || container;
+    window.MarginsTrackedDiff?.strip(copy);
+    return cleanCopy(copy);
+  }
+  function cleanCopy(container) {
     container.querySelectorAll('.tools,.rb,.chg > del').forEach(el => el.remove());
     container.querySelectorAll('.chg').forEach(el => el.replaceWith(...(el.querySelector(':scope > ins')?.childNodes || [])));
     container.querySelectorAll('ins').forEach(el => el.replaceWith(...el.childNodes));
-    container.querySelectorAll('*').forEach(el => [...el.attributes].forEach(attr => { if (!keepAttr(el, attr.name)) el.removeAttribute(attr.name); }));
+    container.querySelectorAll('*').forEach(el => {
+      if (window.MarginsLiveApps?.insideApp(el)) return;
+      [...el.attributes].forEach(attr => { if (!keepAttr(el, attr.name)) el.removeAttribute(attr.name); });
+    });
     return container.innerHTML;
   }
   function copyAnnotations(e) {
@@ -256,6 +264,7 @@
 
   parts.initLinksMedia = (ctx) => {
     ({post, SAFE_IMG, keepAttr, trackedDiff, normalize, noteEdit, state, getAnnotations, captureAnnotationInput} = ctx);
+    window.MarginsLiveApps?.connect({selectionHTML: cleanSelectionHTML, noteEdit});
     return {
       lurl, openURL, hideLinkPop, syncLinkPop, editLink, insertImage,
     };

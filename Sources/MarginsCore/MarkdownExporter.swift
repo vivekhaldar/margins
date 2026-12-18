@@ -91,6 +91,15 @@ final class HTMLNode {
                 el.attrs = attrs
                 el.parent = cur
                 cur.children.append(el)
+                if !selfClosing, let end = rawTextEnd(s, from: i, tag: name) {
+                    // <script>/<style> bodies (e.g. inside live apps) are text, not markup.
+                    let t = HTMLNode(tag: "")
+                    t.text = String(String.UnicodeScalarView(s[i..<end.content]))
+                    t.parent = el
+                    el.children.append(t)
+                    i = end.next
+                    continue
+                }
                 if !selfClosing && !voidTags.contains(name) { cur = el }
             } else {
                 buf.unicodeScalars.append(s[i])
@@ -99,6 +108,24 @@ final class HTMLNode {
         }
         flush()
         return root
+    }
+
+    static let rawTextTags: Set<String> = ["script", "style"]
+
+    /// For raw-text elements, the end of the body and the index just past the closing tag.
+    private static func rawTextEnd(_ s: [Unicode.Scalar], from start: Int, tag: String) -> (content: Int, next: Int)? {
+        guard rawTextTags.contains(tag) else { return nil }
+        let close = Array("</\(tag)".unicodeScalars)
+        var j = start
+        while j + close.count <= s.count {
+            if zip(s[j..<(j + close.count)], close).allSatisfy({ String($0).lowercased() == String($1) }) {
+                var k = j + close.count
+                while k < s.count, s[k] != ">" { k += 1 }
+                return (j, min(s.count, k + 1))
+            }
+            j += 1
+        }
+        return (s.count, s.count)
     }
 
     private static func parseTag(_ raw: String) -> (String, [String: String], Bool) {
@@ -201,6 +228,8 @@ private struct Renderer {
         case "figcaption":
             let t = oneLine(inline(n.children))
             return t.isEmpty ? "" : "*\(t)*"
+        case "figure" where n.attrs["data-app"] != nil:
+            return liveAppFallback(n)
         case "pre":
             let code = textContent(n).trimmingCharacters(in: .newlines)
             let lang = n.children.first(where: { $0.tag == "code" })?.classes.first(where: { $0.hasPrefix("language-") })?
@@ -221,6 +250,13 @@ private struct Renderer {
         default: // div, section, …
             return blocks(n.children, indent: indent)
         }
+    }
+
+    /// Live apps don't run in Markdown: emit their caption and a pointer back to Margins.
+    mutating func liveAppFallback(_ n: HTMLNode) -> String {
+        let caption = n.children.first { $0.tag == "figcaption" }.map { oneLine(inline($0.children)) } ?? ""
+        let label = caption.isEmpty ? "Interactive app" : "Interactive app: \(caption)"
+        return "*\(label) (open this document in Margins to use it).*"
     }
 
     mutating func list(_ n: HTMLNode, ordered: Bool) -> String {

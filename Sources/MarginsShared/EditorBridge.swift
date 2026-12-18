@@ -222,6 +222,8 @@ public final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationD
         (try? await call("return window.margins.liveWordCount()") as? NSNumber)?.intValue ?? 0
     }
     public func setOutline(_ on: Bool) async { _ = try? await call("window.margins.setOutline(on)", ["on": on]) }
+    /// Trusted documents run their live apps (`<figure data-app>`); untrusted ones show app source inert.
+    public func setLiveAppsTrusted(_ on: Bool) async { _ = try? await call("window.margins.setLiveAppsTrusted(on)", ["on": on]) }
     func setCloudMode(_ on: Bool) async { _ = try? await call("window.margins.setCloudMode(on)", ["on": on]) }
     func setFonts(document: String, ui: String) async {
         _ = try? await call("window.margins.setFonts(docFont, uiFont)", ["docFont": document, "uiFont": ui])

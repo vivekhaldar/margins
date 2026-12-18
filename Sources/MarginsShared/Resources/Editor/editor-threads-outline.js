@@ -16,7 +16,7 @@
     const out = [];
     let cur = null;
     tops().forEach((el) => {
-      const hs = /^H[1-3]$/.test(el.tagName) ? [el] : isChg(el) ? [...(insOf(el) || el).querySelectorAll('h1,h2,h3')] : [];
+      const hs = /^H[1-3]$/.test(el.tagName) ? [el] : isChg(el) ? [...(insOf(el) || el).querySelectorAll('h1,h2,h3')].filter(h => !h.closest('figure[data-app]')) : [];
       hs.forEach((h) => { cur = { el: h, level: +h.tagName[1], text: clean(h).textContent.trim(), proposed: isChg(el), ins: false, del: false }; out.push(cur); });
       if (isChg(el) && cur) { if (el.dataset.kind === 'delete') cur.del = true; else cur.ins = true; }
     });

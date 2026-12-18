@@ -45,8 +45,27 @@ public extension MarginsDocument {
     }
 
     /// Move inline `<svg>…</svg>` and `data:image/…` URIs out of `html` into the asset store,
-    /// replacing them with `<img src="margins-asset://…">`.
+    /// replacing them with `<img src="margins-asset://…">`. Live apps (`<figure data-app>`) are left
+    /// verbatim: their SVG and data URIs are live DOM the app's script may drive.
     mutating func internalizeImages(_ html: String) -> String {
+        var result = ""
+        var cursor = html.startIndex
+        for range in Self.liveAppRanges(in: html) {
+            result += internalizeStaticImages(String(html[cursor..<range.lowerBound])) + html[range]
+            cursor = range.upperBound
+        }
+        return result + internalizeStaticImages(String(html[cursor...]))
+    }
+
+    /// Ranges of `<figure … data-app …>…</figure>` blocks.
+    static func liveAppRanges(in html: String) -> [Range<String.Index>] {
+        guard html.contains("data-app"),
+              let re = try? NSRegularExpression(pattern: #"<figure\b[^>]*\sdata-app\b[^>]*>[\s\S]*?</figure\s*>"#,
+                                                options: [.caseInsensitive]) else { return [] }
+        return re.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { Range($0.range, in: html) }
+    }
+
+    private mutating func internalizeStaticImages(_ html: String) -> String {
         var out = html
         // Inline SVG (as written by the agent).
         if let re = try? NSRegularExpression(pattern: #"<svg\b[\s\S]*?</svg\s*>"#, options: [.caseInsensitive]) {

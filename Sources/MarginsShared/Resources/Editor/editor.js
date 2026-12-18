@@ -7,6 +7,7 @@
   const pop = $('#pop');
   const popin = $('#popin');
   const trackedDiff = window.MarginsTrackedDiff?.create(doc);
+  const liveApps = window.MarginsLiveApps; // app markup enters parked; normalize() mounts it
   let annotations = null;
   let nativeSession = null;
 
@@ -86,8 +87,8 @@
     ch.dataset.step = String(step);
     ch.dataset.bid = bid || newBid();
     ch.dataset.kind = kind;
-    const del = document.createElement('del'); del.contentEditable = 'false'; del.innerHTML = delHTML || '';
-    const ins = document.createElement('ins'); ins.innerHTML = insHTML || '';
+    const del = document.createElement('del'); del.contentEditable = 'false'; liveApps.setHTML(del, delHTML);
+    const ins = document.createElement('ins'); liveApps.setHTML(ins, insHTML);
     ch.append(del, ins, tools());
     return ch;
   }
@@ -114,12 +115,12 @@
       if (nodes[0] && nodes[0].nodeType === 1) nodes[0].dataset.bid = el.dataset.bid;
       el.replaceWith(...nodes); touched.push(...nodes);
     } else if (isChg(el)) {
-      insOf(el).innerHTML = html;
+      liveApps.setHTML(insOf(el), html);
       el.dataset.step = String(step);
       el.dataset.kind = delOf(el).innerHTML.trim() ? 'replace' : 'insert';
       touched.push(el);
     } else {
-      const ch = makeChg(step, 'replace', el.outerHTML, html, el.dataset.bid);
+      const ch = makeChg(step, 'replace', liveApps.outerHTML(el), html, el.dataset.bid);
       el.replaceWith(ch); touched.push(ch);
     }
   }
@@ -130,7 +131,7 @@
       if (!delOf(el).innerHTML.trim()) el.remove();
       else { insOf(el).innerHTML = ''; el.dataset.kind = 'delete'; el.dataset.step = String(step); touched.push(el); }
     } else {
-      const ch = makeChg(step, 'delete', el.outerHTML, '', el.dataset.bid);
+      const ch = makeChg(step, 'delete', liveApps.outerHTML(el), '', el.dataset.bid);
       el.replaceWith(ch); touched.push(ch);
     }
   }
@@ -380,7 +381,7 @@
     doc, post, currentHTML, annotationEngine: () => annotations,
     flush: () => { flushEdits(); flushReview(); },
     dismiss: () => { findKeys.closeRefine(); threads.closeThread(); threads.hideChip(); links.hideLinkPop(); },
-    refresh: () => { trackedDiff?.refresh(); threads.buildOutline(); threads.drawMarks(); },
+    refresh: () => { liveApps.mountAll(); trackedDiff?.refresh(); threads.buildOutline(); threads.drawMarks(); },
     restore: () => { normalize(); emitPending(); },
   });
   const conflicts = window.MarginsConflicts?.create({ doc, post, sanitize, blocksFrom, normalize, currentHTML, getAnnotations: () => annotations });
@@ -398,7 +399,7 @@
       clearTimeout(revTimer); rev = {ok: 0, no: 0, secs: new Set()};
       state.annotationInput = null; state.annotationPaste = null;
       previewState.reset(); folding?.reset(); paragraphRuns.clear(); runProgress?.reset(); formatting.reset(); threads.closeThread();
-      doc.innerHTML = html || ''; doc.contentEditable = 'true'; doc.classList.remove('ro');
+      doc.replaceChildren(liveApps.fragment(html)); doc.contentEditable = 'true'; doc.classList.remove('ro');
       document.body.classList.remove('previewing');
       bumpSeq(); normalize(); annotations?.load(annotationState); emitPending();
       return currentHTML();
@@ -443,7 +444,7 @@
       if (conflict) return conflict;
       ch.classList.remove('refining');
       const h = sanitize(html);
-      insOf(ch).innerHTML = h;
+      liveApps.setHTML(insOf(ch), h);
       if (h && ch.dataset.kind === 'delete') ch.dataset.kind = delOf(ch).innerHTML.trim() ? 'replace' : 'insert';
       let rb = ch.querySelector(':scope > .rb');
       if (!rb) { rb = document.createElement('span'); rb.className = 'rb'; rb.contentEditable = 'false'; ch.appendChild(rb); }
@@ -480,7 +481,7 @@
     startThreadFromSelection: () => { const info = threads.selInfo(); if (info) threads.startThread(info); },
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
-  Object.assign(window.margins, conflicts?.api, folding?.api, runProgress?.api);
+  Object.assign(window.margins, conflicts?.api, folding?.api, runProgress?.api, liveApps.api);
 
   normalize();
   if (window.MarginsAnnotationEngine) {

@@ -56,7 +56,7 @@ Keep large coordinators split by cohesive domain extensions rather than growing 
   - `SyncEngine+Reconciliation.swift` — pull/push reconciliation, conflict handling, change coalescing
   - `SyncEngine+Files.swift` — local file I/O and Markdown serialization helpers
 - **Embedded editor (`Sources/MarginsShared/Resources/Editor/`)**
-  - Loaded via `<script>` tags in `editor.html` (`annotations-align.js`, `annotations.js`, `tracked-diff.js`, `editor-dom.js`, `editor-links-media.js`, `editor-find-keys.js`, `editor-threads-outline.js`, `editor.js`, `annotations-ui.js`, `formatting.js`, `theme.js`, `zen.js`, `semantic-zoom.js`) with zero npm runtime dependencies. Keep them plain browser scripts.
+  - Loaded via `<script>` tags in `editor.html` (`live-apps.js`, `annotations-align.js`, `annotations.js`, `tracked-diff.js`, `editor-dom.js`, `editor-links-media.js`, `editor-find-keys.js`, `editor-threads-outline.js`, `editor.js`, `annotations-ui.js`, `formatting.js`, `theme.js`, `zen.js`, `semantic-zoom.js`) with zero npm runtime dependencies. Keep them plain browser scripts.
 
 ## Structural Guardrails
 

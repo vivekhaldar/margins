@@ -140,7 +140,8 @@
     display(html, annotations, kind) {
       this.capture();
       this.mode = kind;
-      this.doc.innerHTML = html;
+      // History HTML may hold live apps; parse it parked so they stay inert in read-only views.
+      if (root.MarginsLiveApps) this.doc.replaceChildren(root.MarginsLiveApps.fragment(html)); else this.doc.innerHTML = html;
       this.doc.contentEditable = 'false';
       this.doc.classList.add('ro');
       document.body.classList.toggle('previewing', kind === 'history');
@@ -257,7 +258,7 @@
     }
 
     bindEvents() {
-      new MutationObserver(() => this.scheduleWords()).observe(this.doc, {childList: true, characterData: true, subtree: true});
+      new MutationObserver(records => { if (!root.MarginsLiveApps?.internal(records)) this.scheduleWords(); }).observe(this.doc, {childList: true, characterData: true, subtree: true});
       for (const type of ['beforeinput', 'input', 'paste', 'drop', 'cut', 'keydown', 'contextmenu']) {
         root.addEventListener(type, event => this.guardEvent(event), true);
       }

@@ -101,6 +101,10 @@ article.ro a,.chg>del a{cursor:pointer}
 article img{max-width:100%;height:auto;vertical-align:middle;border-radius:4px}
 article figure{margin:1.2em 0;text-align:center}
 article figure img{display:block;margin:0 auto}
+article figure[data-app]{text-align:left;position:relative}
+article figure[data-app] .app-inert{border:1px dashed var(--accline,#888);border-radius:6px;padding:8px 10px;font-size:.85em}
+article figure[data-app] .app-label{opacity:.7;margin-bottom:4px;font-family:var(--ui-font,sans-serif)}
+article figure[data-app] .app-inert pre{max-height:16em;overflow:auto;margin:0;white-space:pre-wrap}
 article figcaption{font-size:.85em;color:var(--mute);margin-top:.5em;font-style:italic}
 article img:hover{outline:2px solid var(--accline);outline-offset:2px}
 .chg>del img{opacity:.45;filter:grayscale(1)}

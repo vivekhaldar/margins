@@ -276,6 +276,7 @@ struct IPadContentView: View {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let url = folder.appendingPathComponent("Document-\(stamp).margins")
         let doc = MarginsDocument()
+        state.trustLiveApps(for: doc.id)
         if let data = try? doc.encoded() {
             try? data.write(to: url, options: .atomic)
         }

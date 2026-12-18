@@ -84,7 +84,7 @@ if [[ "$LINT_ONLY" == "false" ]]; then
     swift scripts/test-editor-semantic-zoom.swift
     echo "==> [check] swift scripts/test-editor-threads.swift"
     swift scripts/test-editor-threads.swift
-    for suite in conflicts run-progress links-media agent-ui; do
+    for suite in conflicts run-progress links-media agent-ui apps; do
       echo "==> [check] swift scripts/test-editor-${suite}.swift"
       swift "scripts/test-editor-${suite}.swift"
     done

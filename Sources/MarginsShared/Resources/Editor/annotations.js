@@ -36,7 +36,7 @@
           const nodes = [], walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           let text = '';
           for (let node; (node = walker.nextNode());) {
-            if (node.parentElement?.closest('.tools,.rb,.diff-removed,script,style')) continue;
+            if (node.parentElement?.closest('.tools,.rb,.diff-removed,script,style,figure[data-app]')) continue;
             nodes.push({node, start: text.length}); text += node.nodeValue;
           }
           out.push({blockId: block.dataset.bid, ...(side ? {side} : {}), text, el, nodes});

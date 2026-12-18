@@ -1,5 +1,5 @@
 // Shared WKWebView test harness for all Margins editor verification suites.
-// Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations|conflicts|progress|links|agentui> [args...]
+// Usage: swift scripts/editor-test-runner.swift <find|format|paragraph|threads|typing|concurrency|diff|annotations|conflicts|progress|links|agentui|apps> [args...]
 import AppKit
 import WebKit
 
@@ -91,6 +91,21 @@ func runSimpleSuite(script: String, expected: String) async throws {
         throw NSError(domain: "EditorTest", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unexpected result: \(String(describing: result))"])
     }
     print(expected)
+}
+
+@MainActor
+func runAppsSuite() async throws {
+    let dir = root.appendingPathComponent("scripts/fixtures/live-apps")
+    var fixtures: [String: String] = [:]
+    for (key, file) in [("latency", "latency"), ("archmap", "arch-map"), ("critic", "critic")] {
+        fixtures[key] = try String(contentsOf: dir.appendingPathComponent("\(file).html"), encoding: .utf8)
+    }
+    let result = try await webView.callAsyncJavaScript(try loadScript("editor-apps-tests.js"), arguments: ["fixtures": fixtures],
+                                                       in: nil, contentWorld: .page)
+    guard result as? String == "Editor live apps checks passed" else {
+        throw NSError(domain: "EditorTest", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unexpected result: \(String(describing: result))"])
+    }
+    print("Editor live apps checks passed")
 }
 
 @MainActor
@@ -206,6 +221,7 @@ final class RunnerDelegate: NSObject, WKNavigationDelegate {
                 case "progress": try await runSimpleSuite(script: "editor-run-progress-tests.js", expected: "Editor run progress checks passed")
                 case "links": try await runSimpleSuite(script: "editor-links-media-tests.js", expected: "Editor links and media checks passed")
                 case "agentui": try await runSimpleSuite(script: "editor-agent-ui-tests.js", expected: "Editor agent UI checks passed")
+                case "apps": try await runAppsSuite()
                 case "typing": try await runTypingSuite()
                 case "concurrency": try await runConcurrencySuite()
                 case "diff": try await runDiffSuite()

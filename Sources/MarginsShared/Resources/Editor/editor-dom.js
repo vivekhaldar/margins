@@ -8,8 +8,11 @@
   const KEEP_ATTRS = new Set(['href', 'src', 'alt', 'colspan', 'rowspan', 'start', 'data-task']);
   const SAFE_IMG = /^(margins-asset:|https?:|data:image\/(png|jpe?g|gif|webp|svg\+xml);)/i;
 
-  const keepAttr = (el, name) => KEEP_ATTRS.has(name) ||
+  const keepAttr = (el, name) => KEEP_ATTRS.has(name) || (name === 'data-app' && el.tagName === 'FIGURE') ||
     (el.tagName === 'INPUT' && ['type', 'checked'].includes(name));
+  const apps = () => window.MarginsLiveApps;
+  // Trusted documents keep live-app internals verbatim; everything else is sanitized.
+  const keep = (x) => !!apps()?.keeps(x);
   function syncChecklists() {
     doc.querySelectorAll('ul[data-task] > li').forEach(li => {
       if (!li.querySelector(':scope > input[type=checkbox]')) {
@@ -26,12 +29,13 @@
     const t = document.createElement('template');
     t.innerHTML = html || '';
     // Diagrams reach the editor as <img src="margins-asset://…">; Swift lifts inline <svg> out first.
-    t.content.querySelectorAll('script,style,iframe,object,embed,link,meta,svg,math,foreignObject').forEach((x) => x.remove());
-    t.content.querySelectorAll('input:not([type=checkbox])').forEach(x => x.remove());
+    t.content.querySelectorAll('script,style,iframe,object,embed,link,meta,svg,math,foreignObject').forEach((x) => { if (!keep(x)) x.remove(); });
+    t.content.querySelectorAll('input:not([type=checkbox])').forEach(x => { if (!keep(x)) x.remove(); });
     t.content.querySelectorAll('*').forEach((x) => {
+      if (keep(x)) return;
       [...x.attributes].forEach((a) => { if (!keepAttr(x, a.name) || /^\s*javascript:/i.test(a.value)) x.removeAttribute(a.name); });
     });
-    t.content.querySelectorAll('img').forEach((x) => { if (!SAFE_IMG.test(x.getAttribute('src') || '')) x.remove(); });
+    t.content.querySelectorAll('img').forEach((x) => { if (!keep(x) && !SAFE_IMG.test(x.getAttribute('src') || '')) x.remove(); });
     const out = [];
     let para = null;
     [...t.content.childNodes].forEach((n) => {
@@ -46,11 +50,16 @@
   }
   const sanitize = (html) => { const d = document.createElement('div'); d.append(...blocksFrom(html)); return d.innerHTML; };
 
+  // Copies hold each live app's canonical source, never its running DOM.
+  const copyOf = (el) => apps()?.inertClone(el) || el.cloneNode(true);
   function clean(el) {
-    const c = el.cloneNode(true);
+    const c = copyOf(el);
     window.MarginsTrackedDiff?.strip(c);
-    c.querySelectorAll('.tools,.rb').forEach((x) => x.remove());
-    [c, ...c.querySelectorAll('*')].forEach((x) => [...x.attributes].forEach((a) => { if (!keepAttr(x, a.name)) x.removeAttribute(a.name); }));
+    c.querySelectorAll('.tools,.rb').forEach((x) => { if (!apps()?.insideApp(x)) x.remove(); });
+    [c, ...c.querySelectorAll('*')].forEach((x) => {
+      if (apps()?.insideApp(x)) return;
+      [...x.attributes].forEach((a) => { if (!keepAttr(x, a.name)) x.removeAttribute(a.name); });
+    });
     return c;
   }
   const squash = (s) => s.replace(/\s+/g, ' ').trim();
@@ -130,28 +139,30 @@
       if (!ch.querySelector(':scope > .tools')) ch.appendChild(tools());
       const d = delOf(ch); if (d) d.contentEditable = 'false';
     });
+    apps()?.mountAll();
     drawParagraphRuns();
     trackedDiff?.refresh();
     getFolding?.()?.refresh();
     doc.classList.toggle('empty', !doc.textContent.trim() && !doc.querySelector('img,hr,table'));
   }
 
+  const chrome = (c, selector) => [...c.querySelectorAll(selector)].filter((x) => !apps()?.insideApp(x));
   function currentHTML() {
     if (getPreviewState()?.savedHTML() != null) return getPreviewState()?.savedHTML();
-    const c = doc.cloneNode(true);
+    const c = copyOf(doc);
     window.MarginsTrackedDiff?.strip(c);
-    c.querySelectorAll('.conflict-card').forEach((x) => x.remove());
-    c.querySelectorAll('.conflict-hidden').forEach((x) => {
+    chrome(c, '.conflict-card').forEach((x) => x.remove());
+    chrome(c, '.conflict-hidden').forEach((x) => {
       x.classList.remove('conflict-hidden');
       x.removeAttribute('data-conflict-id');
       if (!x.className) x.removeAttribute('class');
     });
-    c.querySelectorAll('.folded-heading,.folded-hidden').forEach((x) => {
+    chrome(c, '.folded-heading,.folded-hidden').forEach((x) => {
       x.classList.remove('folded-heading', 'folded-hidden');
       x.removeAttribute('data-fold-label');
       if (!x.className) x.removeAttribute('class');
     });
-    c.querySelectorAll('.sel,.cur,.peek,.flash,.refining,.paragraph-working').forEach((x) => {
+    chrome(c, '.sel,.cur,.peek,.flash,.refining,.paragraph-working').forEach((x) => {
       x.classList.remove('sel', 'cur', 'peek', 'flash', 'refining', 'paragraph-working');
       if (!x.className) x.removeAttribute('class');
     });
@@ -172,6 +183,7 @@
 
   parts.initDom = (ctx) => {
     ({doc, trackedDiff, getAnnotations, getPreviewState, getFolding, newBid, isChg, tops, chgs, byBid, insOf, delOf, drawParagraphRuns, tools} = ctx);
+    apps()?.connect({blocksFrom, normalize});
     return {
       SAFE_IMG, keepAttr, sanitize, squash, syncChecklists, blocksFrom, clean,
       blockHTML, blockState, editConflict, normalize, currentHTML, sectionOf,

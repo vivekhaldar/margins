@@ -245,6 +245,8 @@ public final class AppState: ObservableObject {
             fontPreferences = FontPreferences()
         }
         fileURL = untitledURL ?? Self.newUntitledURL()
+        // A fresh untitled document is created here, so its live apps may run; opening a file replaces it.
+        trustLiveApps(for: doc.id)
 
         editor.onMessage = { [weak self] type, body in self?.handle(type, body) }
         editor.assetLookup = { [weak self] id in self?.doc.assets[id] }

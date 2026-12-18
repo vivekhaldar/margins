@@ -1,0 +1,60 @@
+<figure data-app="critic">
+<style>
+figure[data-app="critic"] .crit{border:1px solid #9994;border-radius:8px;padding:8px 12px;font:14px/1.4 sans-serif;background:#fafafa;color:#111}
+figure[data-app="critic"] .crit h4{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#555}
+figure[data-app="critic"] ul{list-style:none;margin:0;padding:0}
+figure[data-app="critic"] li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;border-top:1px solid #0001}
+figure[data-app="critic"] button{font:12px sans-serif;padding:3px 8px;border-radius:5px;border:1px solid #4338ca;background:#eef2ff;color:#312e81;cursor:pointer}
+figure[data-app="critic"] button[disabled]{opacity:.6}
+</style>
+<div class="crit"><h4>Section critic</h4><ul></ul></div>
+<script>
+(() => {
+  const root = document.currentScript.closest('figure');
+  const doc = document.getElementById('doc'), list = root.querySelector('ul');
+  const QUESTION = "What's the weakest claim in this section?";
+  const headings = () => [...doc.children].filter(el => el.tagName === 'H3');
+  function section(h) {
+    const blocks = [h];
+    for (let el = h.nextElementSibling; el && !/^H[1-3]$/.test(el.tagName); el = el.nextElementSibling) blocks.push(el);
+    return blocks.map(el => el.dataset.bid).filter(Boolean);
+  }
+  function ask(h, button) {
+    const thread = crypto.randomUUID();
+    const msg = {type: 'ask', thread, message: QUESTION, focus: section(h), quote: h.textContent.trim(), anchor: h.dataset.bid};
+    const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.margins;
+    if (bridge) bridge.postMessage(msg); else (window.__marginsLog = window.__marginsLog || []).push(msg);
+    button.disabled = true; button.textContent = 'Asked';
+    // Open the thread as soon as Margins reports it.
+    const open = e => {
+      if (!(e.detail?.threads || []).some(t => t.id === thread)) return;
+      document.removeEventListener('margins-threads-changed', open);
+      window.margins?.openThread(thread);
+    };
+    document.addEventListener('margins-threads-changed', open);
+  }
+  let shown = null;
+  function render() {
+    const hs = headings(), key = hs.map(h => h.dataset.bid + ':' + h.textContent).join('|');
+    if (key === shown) return;
+    shown = key;
+    list.replaceChildren(...hs.map(h => {
+      const li = document.createElement('li'), label = document.createElement('span'), button = document.createElement('button');
+      label.textContent = h.textContent.trim();
+      button.textContent = 'Ask the critic';
+      button.addEventListener('click', () => ask(h, button));
+      li.append(label, button);
+      return li;
+    }));
+    window.__criticRenders = (window.__criticRenders || 0) + 1;
+  }
+  // Watch the document, not ourselves: changes inside any app never trigger a re-render.
+  new MutationObserver(records => {
+    if (records.every(r => (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest('figure[data-app]'))) return;
+    render();
+  }).observe(doc, {childList: true, subtree: true, characterData: true});
+  render();
+})();
+</script>
+<figcaption>One click asks the agent to critique a section.</figcaption>
+</figure>

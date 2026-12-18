@@ -490,7 +490,7 @@
   window.addEventListener('resize', () => { schedulePaint(); if (!card.hidden) place(); });
   if (window.ResizeObserver) { const observer = new ResizeObserver(schedulePaint); observer.observe(doc); observer.observe($('formatbar')); }
   doc.addEventListener('load', schedulePaint, true);
-  new MutationObserver(() => {
+  new MutationObserver(records => { if (window.MarginsLiveApps?.internal(records)) return; // app activity is not text
     const readOnly = doc.classList.contains('ro');
     if (readOnly !== wasReadOnly) { wasReadOnly = readOnly; if (view) renderCard(); }
     schedulePaint();

@@ -1,0 +1,62 @@
+<figure data-app="archmap">
+<style>
+figure[data-app="archmap"] svg{display:block;width:100%;max-width:660px;height:auto;background:#fff;border:1px solid #9994;border-radius:6px}
+figure[data-app="archmap"] .node{cursor:pointer}
+figure[data-app="archmap"] .node rect{fill:#eef2ff;stroke:#4338ca;stroke-width:1.5}
+figure[data-app="archmap"] .node:hover rect{fill:#c7d2fe}
+figure[data-app="archmap"] .node text{font:13px sans-serif;fill:#1e1b4b;text-anchor:middle;pointer-events:none}
+figure[data-app="archmap"] .tip{position:absolute;display:none;max-width:260px;padding:6px 8px;border-radius:6px;background:#111;color:#fff;font:12px/1.4 sans-serif;pointer-events:none;z-index:5}
+::highlight(archmap-flash){background-color:#fde68a;color:#111}
+</style>
+<svg viewBox="0 0 660 120" width="660" xmlns="http://www.w3.org/2000/svg" font-family="sans-serif">
+<title>Live-page architecture</title>
+<defs><marker id="archmap-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4338ca"/></marker></defs>
+<g stroke="#4338ca" stroke-width="1.5" marker-end="url(#archmap-arrow)"><line x1="112" y1="60" x2="140" y2="60"/><line x1="242" y1="60" x2="270" y2="60"/><line x1="392" y1="60" x2="420" y2="60"/><line x1="542" y1="60" x2="560" y2="60"/></g>
+<g class="node" data-find="EditorBridge" data-tip="Owns the WKWebView and loads editor.html." onclick="archmapGo(this)" onmouseenter="archmapTip(this, event)" onmouseleave="archmapTip(null)"><rect x="8" y="38" width="104" height="44" rx="8"/><text x="60" y="65">EditorBridge</text></g>
+<g class="node" data-find="editor.html" data-tip="The page: plain editor scripts and one contenteditable article." onclick="archmapGo(this)" onmouseenter="archmapTip(this, event)" onmouseleave="archmapTip(null)"><rect x="142" y="38" width="100" height="44" rx="8"/><text x="192" y="65">editor.html</text></g>
+<g class="node" data-find="blocksFrom" data-tip="Sanitizer. Trusted docs keep app internals verbatim." onclick="archmapGo(this)" onmouseenter="archmapTip(this, event)" onmouseleave="archmapTip(null)"><rect x="272" y="38" width="120" height="44" rx="8"/><text x="332" y="57">blocksFrom</text><text x="332" y="74">keepAttr</text></g>
+<g class="node" data-find="margins" data-tip="Native message handlers (margins, assets), open to doc script." onclick="archmapGo(this)" onmouseenter="archmapTip(this, event)" onmouseleave="archmapTip(null)"><rect x="422" y="38" width="120" height="44" rx="8"/><text x="482" y="57">margins/assets</text><text x="482" y="74">handlers</text></g>
+<g class="node" data-find="AppState" data-tip="Swift state: routes ask, refine and submitParagraph to agents." onclick="archmapGo(this)" onmouseenter="archmapTip(this, event)" onmouseleave="archmapTip(null)"><rect x="562" y="38" width="90" height="44" rx="8"/><text x="607" y="65">AppState</text></g>
+</svg>
+<div class="tip"></div>
+<script>
+(() => {
+  const root = document.currentScript.closest('figure');
+  const doc = document.getElementById('doc');
+  // Inline handlers call these globals; every copy of the map shares them.
+  window.archmapTip = (node, event) => {
+    const fig = node ? node.closest('figure') : null;
+    document.querySelectorAll('figure[data-app="archmap"] .tip').forEach(tip => { tip.style.display = 'none'; });
+    if (!fig || !event) return;
+    const tip = fig.querySelector('.tip'), box = fig.getBoundingClientRect(), rect = node.getBoundingClientRect();
+    tip.textContent = node.dataset.tip;
+    tip.style.left = Math.max(0, Math.min(rect.left - box.left, box.width - 270)) + 'px';
+    tip.style.top = (rect.bottom - box.top + 6) + 'px';
+    tip.style.display = 'block';
+  };
+  window.archmapGo = node => {
+    const word = node.dataset.find;
+    const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+    for (let text; (text = walker.nextNode());) {
+      if (text.parentElement.closest('figure[data-app],.tools,del')) continue;
+      const at = text.data.indexOf(word);
+      if (at < 0) continue;
+      const block = text.parentElement.closest('p,li,h1,h2,h3,td') || text.parentElement;
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      block.scrollIntoView({block: 'center', behavior: 'smooth'});
+      if (window.CSS && CSS.highlights && window.Highlight) {
+        CSS.highlights.set('archmap-flash', new Highlight(range));
+        clearTimeout(window.__archmapFlash);
+        window.__archmapFlash = setTimeout(() => CSS.highlights.delete('archmap-flash'), 2500);
+      }
+      window.__archmapLast = word;
+      return;
+    }
+  };
+  window.__archmapRuns = (window.__archmapRuns || 0) + 1;
+  root.querySelector('svg').setAttribute('aria-label', 'Click a component to jump to it');
+})();
+</script>
+<figcaption>Click a component to jump to the first paragraph that names it.</figcaption>
+</figure>
