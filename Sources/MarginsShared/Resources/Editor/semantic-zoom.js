@@ -216,8 +216,9 @@
       this.scrollTo(scrollToBlockId, anchor);
     }
 
+    // Headings and app stand-ins ("… (interactive)" captions) jump on click; paragraphs on double-click.
     sourceFor(node) {
-      const block = node.closest('p,' + HEADINGS);
+      const block = node.closest('p,figcaption,' + HEADINGS);
       if (!block || !this.doc.contains(block)) return null;
       const heading = headingText(this.nearestHeading(block));
       const source = block.closest(SOURCE_ATTRS.slice(0, 3).map(attr => '[' + attr + ']').join(','));
@@ -228,7 +229,7 @@
     sourceEvent(event) {
       if (!this.isSemanticZoom()) return;
       const node = event.target.nodeType === 1 ? event.target : event.target.parentElement;
-      if (!(event.type === 'click' ? node.closest(HEADINGS) : node.closest('p'))) return;
+      if (!(event.type === 'click' ? node.closest(HEADINGS + ',figcaption') : node.closest('p,figcaption'))) return;
       const source = this.sourceFor(node);
       if (!source) return;
       event.preventDefault();

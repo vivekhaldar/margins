@@ -46,6 +46,7 @@ runThemeLoadingTests()
 runHTMLBlockMergerTests()
 runWordLevelMergerTests()
 runLiveAppsTests()
+runDocFirstTests()
 
 print(failures == 0 ? "✓ \(passes) checks passed" : "\(failures) failed, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

@@ -91,8 +91,6 @@ struct MarginsApp: App {
                     ForEach(AgentToolPolicy.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline)
-                Toggle("Run Live Apps in This Document", isOn: Binding(get: { state.liveAppsTrusted },
-                                                                       set: { state.liveAppsTrusted = $0 }))
                 Divider()
                 Button("Stop All") { state.stopAll() }
                     .keyboardShortcut(".", modifiers: .command)

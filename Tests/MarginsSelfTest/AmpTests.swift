@@ -131,7 +131,7 @@ func runAmpTests() {
         check(packaged.contains("Fix the bug") && packaged.contains("Selected text"), "Amp prompt includes instruction and excerpt")
         check(!packaged.contains("Read-only mode") && !packaged.contains(CopilotCloudClient.readOnlyGuardrail),
               "Amp prompt does not inject Copilot read-only guardrail")
-        check(AmpCloudClient.packagePrompt(instruction: "Follow up", excerpt: nil) == "Follow up",
+        check(AmpCloudClient.packagePrompt(instruction: "Follow up", excerpt: nil) == "Follow up\n\n" + PromptBuilder.cloudResultNote,
               "Amp follow-up prompt is not wrapped in read-only guardrail")
 
         let tracker = AmpStreamTracker()

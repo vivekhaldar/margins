@@ -8,7 +8,7 @@ public struct EditPlan: Codable, Equatable, Sendable {
     public var summary: String
     public var notes: [String]
     public var edits: [EditOp]
-    /// A short edit/work status or discussion response; requested document content belongs in `edits`.
+    /// At most two sentences of status or verdict, shown in a margin card; content belongs in `edits` (see `ReplyPolicy`).
     public var reply: String
 
     public init(slug: String = "", summary: String = "", notes: [String] = [], edits: [EditOp], reply: String = "") {
@@ -66,7 +66,7 @@ public enum EditPlanSchema {
           "op":{"type":"string","enum":["replace","insertAfter","delete"]},
           "blockId":{"type":"string"},
           "html":{"type":"string"}}}},
-      "reply":{"type":"string","description":"Brief edit/work status or discussion response; requested document content belongs in edits, not here. Otherwise empty."}}}
+      "reply":{"type":"string","description":"At most two plain-text sentences, shown in a narrow margin card: edit/work status, a one-line verdict, or the answer when the author asked not to edit. Anything longer belongs in edits. Otherwise empty."}}}
     """
 
     public static var object: [String: Any] {

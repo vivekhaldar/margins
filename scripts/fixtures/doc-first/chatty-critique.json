@@ -1,0 +1,11 @@
+{
+  "notes" : [
+    "If you'd like, I can rewrite the sentence once you share the measured p99 figures."
+  ],
+  "slug" : "critique batch size rationale",
+  "summary" : "Critiqued the batch-size justification in the selected passage without editing the document.",
+  "edits" : [
+
+  ],
+  "reply" : "The logic is clear, but the claim isn't supported yet. 1) \"Largest batch that keeps p99 under 120 ms\" sounds like a measured result, but it gives no numbers. Add the p99 at 64 and at the next size you tested (e.g. 96 or 128), plus the hardware and the peak QPS. 2) It credits p99 entirely to batch size. The 8 ms wait and queueing delay also affect the tail, and the two settings interact. Did you sweep them together or tune batch size with the wait fixed at 8 ms? 3) \"Raise throughput\" has a limit. Throughput levels off once the GPU is saturated. Saying where that happens would show whether 64 is limited by latency or by compute. 4) \"Peak load\" isn't defined. Is it a sustained QPS, a burst, or a daily high? 5) Consistency: this paragraph describes 64 as the current setting, but Rollout talks about shipping \"the new batch size.\" Say which value is new and how it compares to 64."
+}

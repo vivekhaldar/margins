@@ -44,7 +44,9 @@ public extension AppState {
                     system: PromptBuilder.system(tools: agent),
                     prompt: prompt,
                     model: config.model.isEmpty ? nil : config.model, agent: agent, reasoningEffort: config.reasoningEffort)
-                let plan = try await executeEditPlan(provider, request: request, agent: agent, step: step, session: documentID)
+                var plan = try await executeEditPlan(provider, request: request, agent: agent, step: step, session: documentID)
+                plan = try await keepAnswerInDocument(plan, message: text, anchor: paragraphBlockID ?? snapshot.focus.last ?? snapshot.blocks.last?.id ?? "^",
+                                                      replace: paragraphBlockID != nil, step: step, provider: provider, request: request)
                 guard documentSessionID == documentID else { return }
                 if paragraphBlockID != nil && plan.edits.isEmpty {
                     throw ProviderError.protocolError("The agent returned no document update. Retry the paragraph prompt.")
@@ -96,11 +98,7 @@ public extension AppState {
         let quote = prior.first?.quote ?? rawQuote
         let focus = prior.first?.focus ?? rawFocus
         let anchor = prior.first?.anchor ?? rawAnchor
-        let history = prior.map { p in
-            PromptBuilder.ThreadTurn(message: p.text,
-                                     reply: p.reply ?? p.error.map { "(no answer: \($0))" } ?? "",
-                                     changed: p.status == .pending || p.status == .reviewed ? p.summary : "")
-        }
+        let history = prior.map(threadTurn)
         let step = doc.nextStep
         doc.nextStep += 1
         var intent = Intent(step: step, text: text, provider: label(config))
@@ -128,7 +126,9 @@ public extension AppState {
                     prompt: PromptBuilder.discussPrompt(blocks: forPrompt(snapshot.blocks), focus: live.isEmpty ? focus : live,
                                                         quote: quote, history: history, message: text, sources: sources),
                     model: config.model.isEmpty ? nil : config.model, agent: agent, reasoningEffort: config.reasoningEffort)
-                let plan = try await executeEditPlan(provider, request: request, agent: agent, step: step, session: documentID)
+                var plan = try await executeEditPlan(provider, request: request, agent: agent, step: step, session: documentID)
+                plan = try await keepAnswerInDocument(plan, message: text, anchor: (live.isEmpty ? focus : live).last ?? snapshot.blocks.last?.id ?? "^",
+                                                      step: step, provider: provider, request: request)
                 guard documentSessionID == documentID else { return }
                 var result: EditorBridge.ApplyResult?
                 if !plan.edits.isEmpty {
@@ -166,6 +166,12 @@ public extension AppState {
                 scheduleSave()
             }
         }
+    }
+
+    /// An earlier thread message as the model sees it in the thread's history.
+    private func threadTurn(_ p: Intent) -> PromptBuilder.ThreadTurn {
+        PromptBuilder.ThreadTurn(message: p.text, reply: p.reply ?? p.error.map { "(no answer: \($0))" } ?? "",
+                                 changed: p.status == .pending || p.status == .reviewed ? p.summary : "")
     }
 
     func makeInstructionIntent(

@@ -1,5 +1,5 @@
 (async () => {
-  // Live apps (live-apps.js): trust, source-canonical saves, run-once, isolation, tracked changes.
+  // Live apps (live-apps.js): inert history, source-canonical saves, run-once, isolation, tracked changes.
   // `fixtures` is passed in by editor-test-runner.swift: {latency, archmap, critic} app sources.
   const assert = (value, message) => { if (!value) throw new Error(message); };
   const api = window.margins;
@@ -13,21 +13,29 @@
     '<h3>Sanitizer</h3><p>blocksFrom and keepAttr sanitize agent edits.</p><p>AppState routes agent work.</p>';
   const source = prose + fixtures.latency.trim() + fixtures.critic.trim();
 
-  // ---------- untrusted: inert, source preserved ----------
+  // ---------- every document runs its apps; history views stay inert ----------
   window.__latencyRuns = 0; window.__criticRenders = 0;
-  api.setLiveAppsTrusted(false);
   api.load(source);
   const saved = api.html();
-  assert(app('latency').querySelector('.app-inert pre'), 'untrusted app renders as inert source');
-  assert(!app('latency').querySelector('canvas') && window.__latencyRuns === 0, 'untrusted app never runs');
-  assert(saved.includes('<script>') && saved.includes('NETWORK_MS'), 'untrusted save keeps the app source');
+  assert(window.__latencyRuns === 1, 'loading a document runs its app once, no trust step: ' + window.__latencyRuns);
+  assert(saved.includes('<script>') && saved.includes('NETWORK_MS'), 'save keeps the app source');
   assert(!saved.includes('data-app-src') && !saved.includes('app-inert'), 'parking and inert chrome never reach the file');
+  const asksBefore = posted('ask').length;
+  api.preview(saved, null);
+  assert(app('latency').querySelector('.app-inert pre') && !app('latency').querySelector('canvas'), 'history view renders apps as inert source');
+  assert(app('latency').querySelector('.app-label').textContent === 'Live app · source (not running here)', 'inert label');
+  assert(!app('critic').querySelector('button') && window.__latencyRuns === 1, 'history view runs nothing');
+  await tick();
+  assert(posted('ask').length === asksBefore, 'history view posts nothing');
+  assert(api.html() === saved, 'history view serializes the same source');
+  api.endPreview();
+  assert(window.__latencyRuns === 1, 'leaving history keeps the running instance');
   api.load(saved);
-  assert(api.html() === saved, 'untrusted save round-trips byte-identically');
+  assert(api.html() === saved, 'save round-trips byte-identically');
+  assert(window.__latencyRuns === 2, 'reloading runs the app again: ' + window.__latencyRuns);
+  window.__latencyRuns = 1;
 
-  // ---------- trusted: runs once ----------
-  api.setLiveAppsTrusted(true);
-  assert(window.__latencyRuns === 1, 'trusting the document runs the app once: ' + window.__latencyRuns);
+  // ---------- live: runs once ----------
   assert(app('latency').querySelector('canvas') && app('latency').contentEditable === 'false', 'live app is a non-editable island');
   assert(/p50 .* ms/.test(app('latency').querySelector('.lat-stats').textContent), 'app rendered its stats');
   assert(api.html() === saved, 'running the app does not change saved HTML');
@@ -82,7 +90,7 @@
   // ---------- architecture map: SVG and on* survive, highlight never saves ----------
   api.applyEdits(4, [{op: 'insertAfter', blockId: doc.querySelector('#doc > p').dataset.bid, html: fixtures.archmap.trim()}], true);
   const map = app('archmap');
-  assert(map && map.querySelector('svg .node[onclick]') && window.__archmapRuns === 1, 'trusted agent edit keeps inline SVG and handlers');
+  assert(map && map.querySelector('svg .node[onclick]') && window.__archmapRuns === 1, 'agent edit keeps inline SVG and handlers');
   const withMap = api.html();
   assert(withMap.includes('onclick="archmapGo(this)"') && withMap.includes('<svg'), 'handlers survive save');
   api.load(withMap);
@@ -134,10 +142,20 @@
   await tick(100);
   assert(window.__criticRenders === renders, 'no feedback loop with the editor observers');
 
-  // ---------- trust off: everything inert, agent scripts stripped ----------
-  api.setLiveAppsTrusted(false);
-  assert(!critic.querySelector('button') && critic.querySelector('.app-inert'), 'untrusted critic is inert');
-  api.applyEdits(6, [{op: 'insertAfter', blockId: h3.dataset.bid, html: '<figure data-app="evil"><script>window.__evil = 1</script><p>x</p></figure>'}], true);
-  assert(!window.__evil && !api.html().includes('__evil'), 'untrusted agent edits are sanitized');
+  // ---------- history of the critic: inert, never re-fires ask ----------
+  const asks = posted('ask').length;
+  api.preview(api.html(), null);
+  const oldCritic = app('critic');
+  assert(!oldCritic.querySelector('button') && oldCritic.querySelector('.app-inert'), 'critic in history is inert');
+  await tick();
+  assert(posted('ask').length === asks, 'critic in history posts nothing');
+  api.endPreview();
+  assert(app('critic').querySelector('button'), 'critic runs again after history');
+
+  // ---------- agent apps run directly; scripts outside apps are still stripped ----------
+  api.applyEdits(6, [{op: 'insertAfter', blockId: h3.dataset.bid, html: '<figure data-app="probe"><script>window.__probe = 1</script><p>x</p></figure>'}], true);
+  assert(window.__probe === 1, 'agent-written apps run without a trust step');
+  api.applyEdits(7, [{op: 'insertAfter', blockId: h3.dataset.bid, html: '<p>x</p><script>window.__evil = 1</script><p onclick="window.__evil = 1">y</p>'}], true);
+  assert(!window.__evil && !api.html().includes('__evil'), 'scripts and handlers outside apps are sanitized');
   return 'Editor live apps checks passed';
 })();

@@ -1,7 +1,7 @@
 // Live apps: interactive <figure data-app> blocks that run inside the document page.
-// The app's source is canonical. The editor parks it in data-app-src, renders it live
-// (trusted documents) or as inert source (untrusted, history, deleted side of a change),
-// and always saves the source, never the app's live DOM.
+// The app's source is canonical. The editor parks it in data-app-src, renders it live,
+// or as inert source where running it would replay old code (history views and the deleted
+// side of a tracked change), and always saves the source, never the app's live DOM.
 (() => {
   'use strict';
   const APP = 'figure[data-app]';
@@ -15,16 +15,14 @@
   const mounted = new WeakMap();
   const isolated = new WeakSet();
   const inertDoc = document.implementation.createHTMLDocument('');
-  let trusted = false;
   let hooks = {};
 
   const elementOf = node => (node?.nodeType === 1 ? node : node?.parentElement) || null;
   const appOf = node => elementOf(node)?.closest?.(APP) || null;
   const appsIn = root => (root ? [...(root.matches?.(APP) ? [root] : []), ...(root.querySelectorAll?.(APP) || [])] : []);
   const sourceOf = el => (el.hasAttribute(SRC) ? el.getAttribute(SRC) : el.innerHTML.trim());
-  // Strictly inside an app (not the container itself): kept verbatim when trusted.
+  // Strictly inside an app (not the container itself): kept verbatim by the sanitizer.
   const insideApp = node => !!elementOf(node)?.parentElement?.closest?.(APP);
-  const keeps = node => trusted && insideApp(node);
 
   function park(el) {
     el.setAttribute(SRC, sourceOf(el));
@@ -70,14 +68,15 @@
     wrap.className = 'app-inert';
     const label = document.createElement('div');
     label.className = 'app-label';
-    label.textContent = trusted ? 'Live app · source (not running here)' : 'Live app · paused: this document is not trusted to run scripts';
+    label.textContent = 'Live app · source (not running here)';
     const pre = document.createElement('pre');
     pre.textContent = source;
     wrap.append(label, pre);
     return wrap;
   }
 
-  const liveAllowed = el => trusted && !doc.classList.contains('ro') && !el.closest('del,.diff-removed');
+  // History views and the old side of a change stay inert: running them would re-fire old code and its asks.
+  const liveAllowed = el => !doc.classList.contains('ro') && !el.closest('del,.diff-removed');
 
   // Run-once: an element keeps its running instance until its source or liveness changes.
   function mount(el) {
@@ -98,12 +97,6 @@
 
   // True when every record is app activity (canvas redraws, slider attributes, mounts).
   const internal = records => records.length > 0 && records.every(r => r.target !== doc && !!appOf(r.target));
-
-  function setTrusted(on) {
-    trusted = !!on;
-    mountAll();
-    return trusted;
-  }
 
   function selectedApps(range) {
     return appsIn(doc).filter(el => range.intersectsNode(el));
@@ -140,7 +133,7 @@
     if (!doc.contains(e.target) || doc.classList.contains('ro') || !e.clipboardData) return;
     const own = e.clipboardData.getData(CLIP);
     const html = e.clipboardData.getData('text/html');
-    if (own && trusted && hooks.blocksFrom) {
+    if (own && hooks.blocksFrom) {
       e.preventDefault(); e.stopImmediatePropagation();
       pasteApps(own);
     } else if (!own && /\bdata-app\b/i.test(html)) {
@@ -151,10 +144,8 @@
   }, true);
 
   window.MarginsLiveApps = {
-    APP, SRC, appOf, appsIn, insideApp, keeps, fragment, setHTML, serialize, inertClone, outerHTML,
-    mount, mountAll, internal, setTrusted,
-    isTrusted: () => trusted,
+    APP, SRC, appOf, appsIn, insideApp, fragment, setHTML, serialize, inertClone, outerHTML,
+    mount, mountAll, internal,
     connect: (value) => { hooks = Object.assign({}, hooks, value); },
-    api: {setLiveAppsTrusted: setTrusted},
   };
 })();

@@ -26,7 +26,7 @@
   function paintHud() {
     // flash() can leave an empty class attribute on freshly inserted blocks; that is not app state.
     const c = counts(), same = api.html().replace(/ class=""/g, '') === saved.replace(/ class=""/g, '');
-    hud.textContent = `trusted:        ${window.MarginsLiveApps.isTrusted()}\nedited msgs:    ${c.edited || 0}\nreviewed msgs:  ${c.reviewed || 0}\n` +
+    hud.textContent = `edited msgs:    ${c.edited || 0}\nreviewed msgs:  ${c.reviewed || 0}\n` +
       `ask msgs:       ${c.ask || 0}\nlatency runs:   ${window.__latencyRuns || 0}\nsaved == source ${same ? '✓' : '✗ (changed)'}`;
   }
   const hudTimer = setInterval(paintHud, 120);
@@ -52,26 +52,19 @@
   const prose = '<h1>Interactive mini-apps inside the doc</h1>' +
     '<p>The canvas is already a web view: one <code>WKWebView</code> owned by <code>EditorBridge</code>, loading <code>editor.html</code> and the plain editor scripts.</p>' +
     '<h3>Decision: Option A</h3><p>We go with the live page. Widgets that can call <code>ask</code> and <code>refine</code> directly are a feature.</p>' +
-    '<p>Source is canonical: <code>blocksFrom</code> and <code>keepAttr</code> keep app internals verbatim in trusted docs, and saves write the source, never the live DOM.</p>' +
+    '<p>Source is canonical: <code>blocksFrom</code> and <code>keepAttr</code> keep app internals verbatim, and saves write the source, never the live DOM.</p>' +
     '<p>The <code>margins</code> and <code>assets</code> handlers stay open to doc script, and <code>AppState</code> routes what apps post.</p>' +
     '<h3>Test apps</h3><p>Three in-page apps exercise the design end to end.</p>';
   api.setOutline(true);
 
-  // 1. An opened (untrusted) file: apps stay inert.
-  api.setLiveAppsTrusted(false);
+  // 1. Open a document: its app runs right away.
   api.load(prose + fixtures.latency.trim());
   saved = api.html();
   say('<b>Live apps in Margins</b> · Option A: the document itself runs HTML, CSS and JS', 'Recorded in a WKWebView harness running the real editor scripts (scripts/demo-live-apps.swift)');
   await sleep(3200);
   await scrollTo(app('latency'));
-  say('A received or opened file is <b>untrusted</b>: its app is shown as inert source, nothing runs');
+  say('Opening a document runs its apps in place: no trust step');
   await sleep(3500);
-
-  // 2. Trust the document.
-  say('Agent ▸ <b>Run Live Apps in This Document</b>: the same block becomes a running app', 'Docs created in Margins start trusted; trust is stored per document on this Mac, never in the file');
-  api.setLiveAppsTrusted(true);
-  await sleep(1200); await scrollTo(app('latency'));
-  await sleep(2200);
 
   // 3. Drag the slider: not an edit.
   say('Dragging the slider redraws the <code>&lt;canvas&gt;</code>, but it is <b>not an author edit</b>', 'No dirty/edited messages, no version, and the saved HTML stays byte-identical to the source');
@@ -128,7 +121,7 @@
   say('The <b>section critic</b> lists every h3 and posts <code>ask</code> straight to <code>webkit.messageHandlers.margins</code>');
   await sleep(2600);
   say('Edit a heading: the panel\'s own MutationObserver keeps the list current, with no feedback loop');
-  api.applyEdits(5, [{op: 'insertAfter', blockId: doc.lastElementChild.dataset.bid, html: '<h3>Rollout</h3><p>Ship behind the trust flag first.</p>'}], true);
+  api.applyEdits(5, [{op: 'insertAfter', blockId: doc.lastElementChild.dataset.bid, html: '<h3>Rollout</h3><p>Ship to the team first.</p>'}], true);
   saved = api.html();
   await sleep(2600);
   const button = app('critic').querySelector('button');
@@ -139,20 +132,14 @@
   api.endPreview();
   document.querySelector('#tclose')?.click();
 
-  // 7. History and trust off.
+  // 7. History.
   say('History views stay inert: old versions never run', 'api.preview(version) renders apps as source');
   api.preview(saved, null);
   await scrollTo(doc.querySelector('figure[data-app="latency"]'));
   await sleep(3000);
   api.endPreview();
   await sleep(500);
-  say('Turning trust off pauses every app in place; turning it on resumes them', 'Saved HTML is the same either way');
-  api.setLiveAppsTrusted(false);
-  await scrollTo(app('archmap'));
-  await sleep(2500);
-  api.setLiveAppsTrusted(true);
-  await sleep(2500);
-  say('<b>Live apps</b> · source-canonical saves · run-once scripts · isolated events · per-document trust', 'Branch feat/live-doc-apps · tests: swift scripts/test-editor-apps.swift');
+  say('<b>Live apps</b> · source-canonical saves · run-once scripts · isolated events · inert history', 'Branch feat/live-doc-apps · tests: swift scripts/test-editor-apps.swift');
   await sleep(3500);
   clearInterval(hudTimer);
   return 'done';

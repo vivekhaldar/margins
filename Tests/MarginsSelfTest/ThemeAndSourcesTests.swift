@@ -45,8 +45,8 @@ func runThemeAndSourcesTests() {
               "content requests require insertions rather than a sidebar-only answer")
         check(prompt.contains("keep it as a heading") && prompt.contains("nearby existing block in that section"),
               "selected headings can be expanded after their existing section content")
-        check(prompt.contains("explicitly asks for a reply without editing") && prompt.contains("is this accurate?"),
-              "explicit reply-only requests and assessments retain discussion behavior")
+        check(prompt.contains("only when the author explicitly asks not to edit") && prompt.contains("Assessments become edits"),
+              "reply-only is reserved for explicit no-edit requests; assessments become edits")
         check(!prompt.contains("If the message is a question, or asks for an explanation"),
               "no conflicting rule routes all explanations to replies")
         let workspace = URL(fileURLWithPath: "/tmp/margins-prompt-test")

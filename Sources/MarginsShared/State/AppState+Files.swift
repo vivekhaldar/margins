@@ -200,7 +200,6 @@ public extension AppState {
             self.saveNow()
             self.reloadGuard.resetForDocumentSwitch()
             self.doc = MarginsDocument()
-            self.trustLiveApps(for: self.doc.id)
             self.fileURL = Self.newUntitledURL()
             self.startWatchingCurrentFile()
             self.previewing = nil
@@ -292,7 +291,6 @@ public extension AppState {
         let annotations = doc.annotations
         await editor.ready()
         guard documentSessionID == session else { return }
-        await editor.setLiveAppsTrusted(liveAppsTrusted)
         await editor.load(html, annotations: annotations, session: session.uuidString.lowercased())
         guard documentSessionID == session else { return }
         if let snapshot = await editor.snapshot(), documentSessionID == session {

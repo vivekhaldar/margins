@@ -85,12 +85,42 @@ public enum SemanticZoom {
         liveHTMLOrNil(html, proseOnly: proseOnly) ?? ""
     }
 
+    private static let attrBID = try? NSRegularExpression(pattern: #"^<figure\b[^>]*\sdata-bid\s*=\s*["']?(b[0-9]+)"#,
+                                                         options: [.caseInsensitive])
+    private static let captionRegex = try? NSRegularExpression(pattern: #"<figcaption\b[^>]*>([\s\S]*?)</figcaption\s*>"#,
+                                                               options: [.caseInsensitive])
+
+    /// A live app reaches the summarizer as its caption marked "(interactive)", with its block id kept so
+    /// a click in the summary jumps to the running app. Its source (scripts, styles, canvas) never does.
+    static func appStandIns(_ html: String) -> String {
+        let ranges = MarginsDocument.liveAppRanges(in: html)
+        guard !ranges.isEmpty else { return html }
+        var out = ""
+        var cursor = html.startIndex
+        for range in ranges {
+            out += html[cursor..<range.lowerBound] + appStandIn(String(html[range]))
+            cursor = range.upperBound
+        }
+        return out + html[cursor...]
+    }
+
+    private static func appStandIn(_ app: String) -> String {
+        let whole = NSRange(app.startIndex..., in: app)
+        func group(_ match: NSTextCheckingResult?) -> String? { match.flatMap { Range($0.range(at: 1), in: app) }.map { String(app[$0]) } }
+        let bid = group(attrBID?.firstMatch(in: app, range: whole))
+        let caption = (group(captionRegex?.matches(in: app, range: whole).last) ?? "")
+            .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = (caption.isEmpty ? "Interactive app" : caption) + " (interactive)"
+        return "<figure\(bid.map { " data-bid=\"\($0)\"" } ?? "")><figcaption>\(label)</figcaption></figure>"
+    }
+
     private struct LiveFrame {
         let name: String, hidden: Bool, change: Bool, emit: Bool, inSVG: Bool
     }
 
     private static func liveHTMLOrNil(_ html: String, proseOnly: Bool) -> String? {
-        guard let tokens = try? SemanticZoomHTMLParser.parse(html) else { return nil }
+        guard let tokens = try? SemanticZoomHTMLParser.parse(appStandIns(html)) else { return nil }
         var stack: [LiveFrame] = []
         var output = ""
         for token in tokens {
@@ -146,6 +176,10 @@ public enum SemanticZoomPromptBuilder {
         \(structure(for: stop))
         Preserve source navigation: add data-source-block="bN" to headings and paragraphs
         referencing the corresponding original data-bid. Never invent source block IDs.
+        A <figure> whose <figcaption> ends in "(interactive)" stands for a running app in the
+        document. Never drop one silently: at every length keep it as
+        <figure data-source-block="bN"><figcaption>…(interactive)</figcaption></figure>, using its
+        data-bid, so the reader can jump to the running app.
         Preserve margins-asset:// image URLs verbatim; never invent assets.
         Return only clean semantic HTML, no Markdown fences, preamble, commentary, or scripts.
         Allowed tags: h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, pre, table,

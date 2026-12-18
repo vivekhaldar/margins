@@ -481,7 +481,7 @@
     startThreadFromSelection: () => { const info = threads.selInfo(); if (info) threads.startThread(info); },
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
-  Object.assign(window.margins, conflicts?.api, folding?.api, runProgress?.api, liveApps.api);
+  Object.assign(window.margins, conflicts?.api, folding?.api, runProgress?.api);
 
   normalize();
   if (window.MarginsAnnotationEngine) {

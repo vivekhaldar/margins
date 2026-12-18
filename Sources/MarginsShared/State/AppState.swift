@@ -219,6 +219,8 @@ public final class AppState: ObservableObject {
         self.defaults = defaults
         self.projectFolderStore = projectFolderStore
         let ud = defaults
+        // Live apps always run; the per-document trust list from early builds is stale.
+        ud.removeObject(forKey: "liveAppTrustedDocuments")
         var list = ProviderConfig.defaults
         if let data = ud.data(forKey: "providers"),
            let stored = try? JSONDecoder().decode([ProviderConfig].self, from: data), !stored.isEmpty {
@@ -245,8 +247,6 @@ public final class AppState: ObservableObject {
             fontPreferences = FontPreferences()
         }
         fileURL = untitledURL ?? Self.newUntitledURL()
-        // A fresh untitled document is created here, so its live apps may run; opening a file replaces it.
-        trustLiveApps(for: doc.id)
 
         editor.onMessage = { [weak self] type, body in self?.handle(type, body) }
         editor.assetLookup = { [weak self] id in self?.doc.assets[id] }

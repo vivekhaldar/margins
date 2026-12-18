@@ -178,6 +178,7 @@ public struct CopilotCloudClient: Sendable {
                 "Document context (from Margins; the cloud agent only sees the GitHub repository):\n\(excerpt)"
             )
         }
+        if !instruction.isEmpty { sections.append(PromptBuilder.cloudResultNote) }
         if !request.createPullRequest {
             sections.append(readOnlyGuardrail)
         }

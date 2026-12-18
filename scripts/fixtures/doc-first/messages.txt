@@ -1,0 +1,5 @@
+why?
+what are the tradeoffs?
+critique this
+is this accurate?
+just tell me, don't edit: is 8 ms a reasonable wait?

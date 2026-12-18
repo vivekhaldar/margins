@@ -1,0 +1,9 @@
+[
+ {"id":"b1","html":"<h1>Serving the ranking model</h1>"},
+ {"id":"b2","html":"<p>The ranking model runs on a pool of GPU workers behind a single request queue. Each worker pulls requests off the queue and runs them through the model in batches.</p>"},
+ {"id":"b3","html":"<h2>Batching</h2>"},
+ {"id":"b4","html":"<p>We batch requests up to 64 at a time and wait at most 8 ms to fill a batch. Larger batches raise throughput but also raise tail latency, so 64 is the largest batch that keeps p99 under our 120 ms budget at peak load.</p>"},
+ {"id":"b5","html":"<p>At off-peak hours batches rarely fill, so most requests pay the full 8 ms wait for nothing.</p>"},
+ {"id":"b6","html":"<h2>Rollout</h2>"},
+ {"id":"b7","html":"<p>We will ship the new batch size behind a flag to 5% of traffic, then ramp over a week while watching p99.</p>"}
+]

@@ -85,7 +85,7 @@ func runAmpCloudFormatTests() {
 
         check(AmpCloudClient.packagePrompt(instruction: "  ", excerpt: "  ctx  ").hasPrefix("Document context"),
               "blank instruction keeps only the context section")
-        check(AmpCloudClient.packagePrompt(instruction: "Go", excerpt: " \n ") == "Go", "blank excerpt omitted")
+        check(AmpCloudClient.packagePrompt(instruction: "Go", excerpt: " \n ") == "Go\n\n" + PromptBuilder.cloudResultNote, "blank excerpt omitted")
         check(AmpCloudClient.packagePrompt(instruction: "", excerpt: nil).isEmpty, "nothing in, nothing out")
 
         let secret = "tok-9"

@@ -65,6 +65,8 @@ public enum PromptBuilder {
 
     \(EditPlanSchema.json)
 
+    \(canvas)
+
     Rules:
     - The document is a list of top-level HTML blocks, each with an id like [b3].
     - Bias toward writing into the document: requests for more content ("say more about this", "expand", \
@@ -86,28 +88,20 @@ public enum PromptBuilder {
       Draw dark strokes and text on a transparent or white background. No scripts, event handlers, \
       <foreignObject> or external references. Existing diagrams are shown to you as inline <svg>; \
       to change one, replace its block with the edited <svg>.
-    - Live apps: when the author asks for something interactive (a slider, simulator, calculator, clickable diagram, \
-      or a panel that drives the agent), write one self-contained <figure data-app="NAME"> block, NAME a short unique \
-      lowercase word. Inside it, anything goes: HTML, <canvas>, inline <svg>, <input>, classes, ids, event handlers, \
-      one <style> and one <script>. Scope every CSS selector under figure[data-app="NAME"]. Wrap the script in an IIFE \
-      and find its container with document.currentScript.closest('figure'); never rely on top-level globals. \
-      No external scripts, stylesheets or network requests, and no nested <figure>. End the figure with a <figcaption>. \
-      Apps run in the document page: they may read the document, and may start an agent thread with \
-      window.webkit.messageHandlers.margins.postMessage({type: 'ask', thread: crypto.randomUUID(), message, focus: [blockIds], quote}). \
-      Existing apps are shown as their source; to change one, replace its whole block with the edited source.
+    \(appRule)
     - Preserve existing links (<a href="…">) exactly. Add a link only when you are confident the URL is real.
     - If the document is empty, write a complete, well-structured first draft (start with an h1) \
       using insertAfter "^" edits.
     - Match the author's voice. Be concrete. Do not pad.
     - slug: at most 6 lowercase words naming the change (e.g. "tighten intro, add rollout plan").
     - summary: one sentence. notes: 0-3 short assumptions you made or questions for the author.
-    - reply: a short status note about edits, a response to discussion about the document (such as an accuracy \
-      assessment or an explicit request to answer without editing), or a report of work outside the document. \
-      Otherwise "". Do not put requested document content only in reply.\(tools == nil ? "" : """
+    - reply: at most two sentences, plain text. It is shown in a narrow margin card: a status note about the edits, \
+      a one-line verdict, the answer when the author explicitly asked you not to edit, or a report of work outside \
+      the document. Otherwise "". Anything longer belongs in edits: the document is the answer, not the chat.\(tools == nil ? "" : """
 
     - If you used sources (web pages, transcripts, files), cite them as links in the document where it helps the reader. \
       Never invent facts you could not verify; say what you could not access in notes.
-    - If you changed files or ran commands in the project, use reply for 1-3 sentences on what you did and how you \
+    - If you changed files or ran commands in the project, use reply for 1-2 sentences on what you did and how you \
       verified it (name the key files). Edit the document only as the instruction asks — e.g. to mark an item done \
       or describe what was built — and return no edits if it doesn't.
     """)
@@ -203,6 +197,7 @@ public enum PromptBuilder {
         work and synthesize the verified outcome into the document at the prompt's location.
         Return document edits even when the rough prompt is phrased as a question; a reply alone does \
         not fulfill this request. Do not merely polish or repeat the rough prompt.
+        \(appAnswerHint)
 
         ROUGH PROMPT
         \(instruction)
@@ -233,8 +228,8 @@ public enum PromptBuilder {
         }
     }
 
-    /// A selection thread can request document content or discuss the writing. Content requests
-    /// produce nearby tracked edits; discussion and explicit requests not to edit use `reply`.
+    /// A selection thread directs work on a passage. Content requests and assessments produce nearby
+    /// tracked edits; only explicit requests not to edit are answered in `reply` alone.
     public static func discussPrompt(blocks: [Block], focus: [String], quote: String, history: [ThreadTurn],
                                      message: String, sources: [SourceMaterial] = []) -> String {
         var s = "DOCUMENT\n"
@@ -247,7 +242,7 @@ public enum PromptBuilder {
             s += "\nEARLIER IN THIS THREAD\n"
             for t in history {
                 s += "Author: \(t.message)\n"
-                if !t.reply.isEmpty { s += "You: \(t.reply)\n" }
+                if !t.reply.isEmpty { s += "You: \(ReplyPolicy.clipped(t.reply))\n" }
                 if !t.changed.isEmpty { s += "(You edited the document: \(t.changed))\n" }
             }
         }
@@ -271,11 +266,14 @@ public enum PromptBuilder {
         and place the new prose within its section, before the next heading of the same or higher level. \
         You may anchor an insertion to a nearby existing block in that section, not just the selected blocks. \
         Match the document's voice, avoid repeating existing material, and leave unrelated sections untouched.
+        - \(appAnswerHint)
         - For a rewrite or other requested change, edit the selected blocks unless the request clearly needs more. \
         Use "reply" only for one short sentence about the edits; put the requested content in edits[].html.
-        - Only answer in "reply" without edits if the author explicitly asks for a reply without editing, or \
-        asks purely for an assessment of the writing (such as "is this accurate?" or "critique this") with \
-        nothing to add or revise. Keep that reply concise, specific to the passage, and in plain text.
+        - Assessments become edits. "Critique this" returns the tracked revision that fixes the weaknesses, with a \
+        one-line verdict in "reply". "Is this accurate?" fixes what is wrong and gives the verdict in "reply"; if \
+        nothing is wrong, return no edits and a one-sentence verdict.
+        - Answer in "reply" without edits only when the author explicitly asks not to edit ("just tell me", \
+        "don't change anything", "reply only"). Even then keep it to two plain-text sentences.
         - If the message asks for work outside the document (implement, build, fix or run something in the \
         author's project — the passage may describe it), do that work with your tools, then use "reply" to say \
         what you changed and how you checked it. Edit the document only if asked to.
@@ -301,6 +299,7 @@ public enum PromptBuilder {
 
         Return a JSON edit plan with exactly one edit: op "replace", blockId "\(blockId)", \
         html = the refined proposal. Do not touch any other block.
+        \(appRefineHint)
         """
         return s
     }

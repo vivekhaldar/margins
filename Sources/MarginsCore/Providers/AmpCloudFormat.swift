@@ -132,6 +132,7 @@ extension AmpCloudClient {
                 "Document context (from Margins; the cloud agent only sees the repository):\n\(excerpt)"
             )
         }
+        if !trimmed.isEmpty { sections.append(PromptBuilder.cloudResultNote) }
         return sections.joined(separator: "\n\n")
     }
 }

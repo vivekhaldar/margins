@@ -11,8 +11,8 @@
   const keepAttr = (el, name) => KEEP_ATTRS.has(name) || (name === 'data-app' && el.tagName === 'FIGURE') ||
     (el.tagName === 'INPUT' && ['type', 'checked'].includes(name));
   const apps = () => window.MarginsLiveApps;
-  // Trusted documents keep live-app internals verbatim; everything else is sanitized.
-  const keep = (x) => !!apps()?.keeps(x);
+  // Live-app internals are kept verbatim; everything else is sanitized.
+  const keep = (x) => !!apps()?.insideApp(x);
   function syncChecklists() {
     doc.querySelectorAll('ul[data-task] > li').forEach(li => {
       if (!li.querySelector(':scope > input[type=checkbox]')) {
