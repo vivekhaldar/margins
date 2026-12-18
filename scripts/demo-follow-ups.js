@@ -69,11 +69,21 @@
     if (button) { await point(button, true); button.click(); await sleep(1800); }
   }
   const steps = (a, b, n) => Array.from({length: n + 1}, (_, i) => a + (b - a) * i / n);
-  const para = text => [...doc.querySelectorAll('#doc > p')].find(p => p.textContent.includes(text));
+  // The paragraph holding `text`; earlier agent turns may have rewritten it, so fall back to the first
+  // paragraph under "Batching" and its first sentence.
+  function locate(text) {
+    const ps = [...doc.querySelectorAll('#doc > p')];
+    const p = ps.find(el => [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.includes(text)));
+    if (p) return {p, text};
+    const batching = [...doc.querySelectorAll('#doc > h3')].find(h => h.textContent.includes('Batching'));
+    const first = batching?.nextElementSibling?.tagName === 'P' ? batching.nextElementSibling : ps[0];
+    const node = [...first.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+    return {p: first, text: (node.textContent.match(/^[^.]+/) || [node.textContent])[0]};
+  }
 
   // Select `text` inside its paragraph and open a thread the way ⌘J does; type and send `message`.
-  async function threadOn(text, message) {
-    const p = para(text), node = [...p.childNodes].find(n => n.nodeType === 3 && n.textContent.includes(text));
+  async function threadOn(wanted, message) {
+    const {p, text} = locate(wanted), node = [...p.childNodes].find(n => n.nodeType === 3 && n.textContent.includes(text));
     const start = node.textContent.indexOf(text), range = document.createRange();
     range.setStart(node, start); range.setEnd(node, start + text.length);
     await scrollTo(p);
@@ -87,8 +97,8 @@
     input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
   }
   // Same as a thread, but replays a recorded first answer (the harness passes it to margins-cli --first-plan).
-  function replayThread(text, message, firstPlan) {
-    const p = para(text), thread = crypto.randomUUID();
+  function replayThread(wanted, message, firstPlan) {
+    const {p, text} = locate(wanted), thread = crypto.randomUUID();
     bridge.postMessage({type: 'ask', thread, message, quote: text, focus: [p.dataset.bid], anchor: p.dataset.bid, firstPlan});
     return thread;
   }
