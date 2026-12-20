@@ -479,6 +479,7 @@
     setThreads: (list) => threads.setThreads(list), openThread: (id) => threads.openThreadId(id), showAgentRuns: () => window.MarginsAnnotationUI?.showAgentRuns?.(),
     selectedText: () => getSelection()?.toString() || '',
     startThreadFromSelection: () => { const info = threads.selInfo(); if (info) threads.startThread(info); },
+    submitCurrentParagraph: () => findKeys.submitCurrentParagraph(),
     setAnnotationRuns: (runs) => annotations?.setRuns(runs),
   };
   Object.assign(window.margins, conflicts?.api, folding?.api, runProgress?.api);

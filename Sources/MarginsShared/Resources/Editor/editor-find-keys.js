@@ -206,23 +206,28 @@
     all[cur].classList.add('cur');
     all[cur].scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
-  function submitParagraphShortcut(e) {
-    e.preventDefault();
-    if (e.repeat || e.isComposing || doc.classList.contains('ro')) return;
+  // Runs the paragraph at the caret as an agent prompt (⌘↩ on macOS; a toolbar action on touch devices).
+  function submitCurrentParagraph() {
+    if (doc.classList.contains('ro')) return false;
     const node = getSelection()?.focusNode;
     const el = node && (node.nodeType === 1 ? node : node.parentElement);
-    if (!el || !doc.contains(el) || el.closest('[contenteditable="false"],.tools')) return;
+    if (!el || !doc.contains(el) || el.closest('[contenteditable="false"],.tools')) return false;
     const paragraph = el.closest('p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,td,th');
     const text = paragraph && doc.contains(paragraph) ? paragraph.innerText.trim() : '';
-    if (!text) return;
+    if (!text) return false;
     flushEdits();
     normalize();
     let block = paragraph;
     while (block.parentElement && block.parentElement !== doc) block = block.parentElement;
-    if (block.dataset.bid) {
-      const quote = (block.innerText || block.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
-      post('submitParagraph', { text, blockId: block.dataset.bid, quote });
-    }
+    if (!block.dataset.bid) return false;
+    const quote = (block.innerText || block.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+    post('submitParagraph', { text, blockId: block.dataset.bid, quote });
+    return true;
+  }
+  function submitParagraphShortcut(e) {
+    e.preventDefault();
+    if (e.repeat || e.isComposing) return;
+    submitCurrentParagraph();
   }
   function handleReviewKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || doc.classList.contains('ro')) return;
@@ -291,7 +296,7 @@
       selInfo, startThread, closeThread, threads, getFolding,
     } = ctx);
     return {
-      openRefine, closeRefine, drawFind, updateFind, scheduleFind, showFind, findNext,
+      openRefine, closeRefine, drawFind, updateFind, scheduleFind, showFind, findNext, submitCurrentParagraph,
       resetCur: () => { cur = -1; },
     };
   };

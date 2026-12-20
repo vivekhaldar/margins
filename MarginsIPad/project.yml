@@ -24,6 +24,25 @@ targets:
         MarginsGoogleClientID: $(MARGINS_GOOGLE_CLIENT_ID)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIApplicationSupportsMultipleScenes: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Margins Document
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.vivekhaldar.margins.document
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.vivekhaldar.margins.document
+            UTTypeDescription: Margins Document
+            UTTypeConformsTo:
+              - public.json
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - margins
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.getmargins.ipad

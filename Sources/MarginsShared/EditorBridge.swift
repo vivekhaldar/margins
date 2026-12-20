@@ -293,6 +293,11 @@ public final class EditorBridge: NSObject, WKScriptMessageHandler, WKNavigationD
     public func findNext(backward: Bool = false) async {
         _ = try? await call("window.margins.findNext(backward)", ["backward": backward])
     }
+    /// Runs the paragraph at the caret as an agent prompt, matching ⌘↩. Returns false when nothing was submitted.
+    @discardableResult
+    public func submitCurrentParagraph() async -> Bool {
+        (try? await call("return window.margins.submitCurrentParagraph()")) as? Bool ?? false
+    }
     public func navigateHeading(delta: Int) async {
         _ = try? await call("window.margins.navigateHeading(delta)", ["delta": delta])
     }
