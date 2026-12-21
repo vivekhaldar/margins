@@ -75,7 +75,14 @@
   assert(messages().length === beforeEmpty, 'Empty paragraph is ignored');
   api.preview('<p>Historical prompt</p>'); caret(doc.querySelector('p')); key();
   assert(messages().length === beforeEmpty, 'History preview cannot submit');
-  api.endPreview(); api.load('<p>Before</p>');
+  assert(api.submitCurrentParagraph() === false && messages().length === beforeEmpty, 'Programmatic submit is refused while previewing');
+  api.endPreview(); api.load('<p>Touch prompt without a keyboard</p>');
+  caret(doc.querySelector('p'));
+  assert(api.submitCurrentParagraph() === true, 'Programmatic submit reports success');
+  message = messages().at(-1);
+  assert(message.text === 'Touch prompt without a keyboard' && message.blockId === api.getBlocks().blocks[0].id,
+    'Programmatic submit sends the caret paragraph like ⌘↩');
+  api.load('<p>Before</p>');
   doc.querySelector('p').textContent = 'Typed just before quitting';
   doc.dispatchEvent(new Event('input', {bubbles: true}));
   api.flushForSave();

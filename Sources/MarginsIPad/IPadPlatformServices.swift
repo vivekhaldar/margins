@@ -26,7 +26,13 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
         ])
     }
 
-    func revealDirectory(_ url: URL) {}
+    func revealDirectory(_ url: URL) {
+        // iOS can't open file:// URLs; the Files app accepts the same path under `shareddocuments://`.
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.scheme = "shareddocuments"
+        guard let filesURL = components?.url else { return }
+        UIApplication.shared.open(filesURL)
+    }
 
     func applyAppearance(_ mode: AppearanceMode) {
         let style: UIUserInterfaceStyle = switch mode {
@@ -43,7 +49,7 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
     }
 
     func noteRecentDocument(_ url: URL) {
-        UserDefaults.standard.set(url, forKey: "ipadLastDocument")
+        IPadLibrary.noteOpened(url)
     }
 
     func authenticateGoogleOAuth(oauth: GoogleOAuthClient) async throws -> OAuthAuthorizationResult {
@@ -99,11 +105,13 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
 
     func confirmInitialDriveUpload(localDocumentCount: Int) -> Bool { true }
 
-    func prepareAgentNotifications() {}
+    func prepareAgentNotifications() {
+        IPadAgentNotifications.shared.requestAuthorizationIfNeeded()
+    }
 
     func isDocumentFocused(at url: URL) -> Bool {
         UIApplication.shared.applicationState == .active
-            && IPadDocumentHost.shared.activeState?.fileURL.standardizedFileURL == url.standardizedFileURL
+            && IPadDocumentHost.shared.isFocused(documentURL: url)
     }
 
     func notifyAgentOutcome(
@@ -114,13 +122,19 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
         outcome: AgentNotificationOutcome,
         wasCancelled: Bool,
         isDocumentFocused: Bool
-    ) {}
-
-    func defaultSyncFolder() -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return docs.appendingPathComponent("Margins Library", isDirectory: true)
+    ) {
+        IPadAgentNotifications.shared.coordinator.notify(
+            documentURL: documentURL,
+            step: step,
+            intentID: intentID,
+            threadID: threadID,
+            outcome: outcome,
+            wasCancelled: wasCancelled,
+            isDocumentFocused: isDocumentFocused
+        )
     }
+
+    func defaultSyncFolder() -> URL { IPadLibrary.folder }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -135,22 +149,75 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
 final class IPadDocumentHost: SyncDocumentHost {
     static let shared = IPadDocumentHost()
 
+    private var states: [ObjectIdentifier: AppState] = [:]
+    private var pendingFocus: [URL: (threadID: UUID?, intentID: UUID?)] = [:]
     weak var activeState: AppState?
+    var openInNewScene: ((URL) -> Void)?
+
+    func register(_ state: AppState) {
+        states[ObjectIdentifier(state)] = state
+        activeState = state
+        if let pending = pendingFocus.removeValue(forKey: state.fileURL.standardizedFileURL) {
+            reveal(in: state, threadID: pending.threadID, intentID: pending.intentID)
+        }
+    }
+
+    func unregister(_ state: AppState) {
+        states[ObjectIdentifier(state)] = nil
+        if activeState === state { activeState = states.values.first }
+    }
+
+    func markActive(_ state: AppState) {
+        activeState = state
+        IPadAgentNotifications.shared.clearNotifications(forDocumentURL: state.fileURL)
+        state.pollActiveCloudTasksImmediately(trigger: .focus)
+    }
+
+    func isFocused(documentURL url: URL) -> Bool {
+        UIApplication.shared.applicationState == .active
+            && activeState?.fileURL.standardizedFileURL == url.standardizedFileURL
+    }
 
     func openSyncedDocument(at url: URL) {
+        if let existing = state(for: url) {
+            activeState = existing
+            return
+        }
         activeState?.open(url)
     }
 
+    func openInNewWindow(_ url: URL) {
+        if let openInNewScene {
+            openInNewScene(url)
+        } else {
+            openSyncedDocument(at: url)
+        }
+    }
+
+    func focus(_ url: URL, threadID: UUID? = nil, intentID: UUID? = nil) {
+        let standardized = url.standardizedFileURL
+        if let existing = state(for: standardized) {
+            activeState = existing
+            reveal(in: existing, threadID: threadID, intentID: intentID)
+        } else {
+            if threadID != nil || intentID != nil { pendingFocus[standardized] = (threadID, intentID) }
+            openSyncedDocument(at: standardized)
+        }
+    }
+
     func reloadOpenDocumentIfNeeded(at url: URL) {
-        guard let activeState,
-              activeState.fileURL.standardizedFileURL == url.standardizedFileURL else { return }
-        activeState.reloadFromExternalChange(url)
+        let standardized = url.standardizedFileURL
+        for state in states.values where state.fileURL.standardizedFileURL == standardized {
+            state.reloadFromExternalChange(standardized)
+        }
     }
 
     func canSyncOverwriteLocalFile(docID: UUID, url: URL) -> Bool {
-        guard let activeState,
-              activeState.doc.id == docID || activeState.fileURL.standardizedFileURL == url.standardizedFileURL else { return true }
-        return !(activeState.hasUnsavedLocalEdits || activeState.busy || activeState.previewing != nil)
+        let standardized = url.standardizedFileURL
+        for state in states.values where state.doc.id == docID || state.fileURL.standardizedFileURL == standardized {
+            if state.hasUnsavedLocalEdits || state.busy || state.previewing != nil { return false }
+        }
+        return true
     }
 
     func prepareSyncOverwrite(docID: UUID, url: URL, data: Data) -> Bool {
@@ -160,13 +227,43 @@ final class IPadDocumentHost: SyncDocumentHost {
     }
 
     func markSelfWrite(at url: URL, data: Data) {
-        guard let activeState,
-              activeState.fileURL.standardizedFileURL == url.standardizedFileURL else { return }
-        activeState.fileWatcher?.markSelfWrite(data)
+        let standardized = url.standardizedFileURL
+        for state in states.values where state.fileURL.standardizedFileURL == standardized {
+            state.fileWatcher?.markSelfWrite(data)
+        }
     }
 
     func syncConflictsUpdated(for docID: UUID, sidecar: ConflictSidecar?) {
-        guard let activeState, activeState.doc.id == docID else { return }
-        activeState.reloadForConflictSync(sidecar: sidecar)
+        for state in states.values where state.doc.id == docID {
+            state.reloadForConflictSync(sidecar: sidecar)
+        }
+    }
+
+    func flushAll() async {
+        for state in states.values {
+            await state.editor.flushForSave()
+            state.saveNow()
+        }
+    }
+
+    func reconcileAfterBecomingActive() {
+        for state in states.values {
+            state.reloadFromExternalChange(state.fileURL)
+            state.pollActiveCloudTasksImmediately(trigger: .focus)
+        }
+    }
+
+    private func state(for url: URL) -> AppState? {
+        let standardized = url.standardizedFileURL
+        return states.values.first { $0.fileURL.standardizedFileURL == standardized }
+    }
+
+    private func reveal(in state: AppState, threadID: UUID?, intentID: UUID?) {
+        if let threadID {
+            state.openThread(threadID)
+        } else if let intentID {
+            state.revealedIntentID = intentID
+            state.instructionRevealRequest = UUID()
+        }
     }
 }

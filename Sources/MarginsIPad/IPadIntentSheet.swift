@@ -16,37 +16,31 @@ struct IPadIntentPane: View {
             Divider()
             composer
         }
+        .onChange(of: state.instructionRevealRequest) { _, _ in
+            if let id = state.revealedIntentID,
+               let intent = state.doc.intents.first(where: { $0.id == id }) {
+                state.reveal(step: intent.step)
+            }
+        }
     }
 
     private var providerHeader: some View {
         HStack {
-            Image(systemName: "sparkles")
-                .foregroundStyle(.secondary)
+            Image(systemName: "sparkles").foregroundStyle(.secondary)
             if let provider = state.activeProvider, !provider.baseURL.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(provider.name)
-                        .font(.subheadline.weight(.medium))
+                    Text(provider.name).font(.subheadline.weight(.medium))
                     if !provider.model.isEmpty {
-                        Text(provider.model)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        Text(provider.model).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             } else {
-                Button("Configure endpoint in Settings", action: onOpenSettings)
-                    .font(.subheadline)
+                Button("Configure endpoint in Settings", action: onOpenSettings).font(.subheadline)
             }
             Spacer()
-            if !state.running.isEmpty {
-                ProgressView()
-                    .controlSize(.small)
-                Button("Stop", role: .destructive) {
-                    for step in state.running.keys {
-                        state.stop(step: step)
-                    }
-                }
-                .font(.caption)
+            if state.busy {
+                ProgressView().controlSize(.small)
+                Button("Stop", role: .destructive) { state.stopAll() }.font(.caption)
             }
             if let onDismiss {
                 Button(action: onDismiss) {
@@ -64,40 +58,66 @@ struct IPadIntentPane: View {
     }
 
     private var intentList: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                if state.doc.intents.isEmpty {
-                    Text("Describe an edit, expansion, or restructure for this document. Press ⌘↵ on a hardware keyboard or tap Send.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 16)
-                } else {
-                    ForEach(state.doc.intents.reversed()) { intent in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(intent.text)
-                                    .font(.subheadline)
-                                    .lineLimit(3)
-                                Spacer()
-                                statusBadge(for: intent.status)
-                            }
-                            if !intent.summary.isEmpty {
-                                Text(intent.summary)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let error = intent.error, !error.isEmpty {
-                                Text(error)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if instructionIntents.isEmpty {
+                        Text("Write a prompt in the document and tap Run Prompt, or describe an edit here. Hardware keyboard: ⌘↩.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 16)
+                    } else {
+                        ForEach(instructionIntents.reversed()) { intent in
+                            intentCard(intent)
+                                .id(intent.id)
                         }
-                        .padding(10)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
+                .padding(12)
             }
-            .padding(12)
+            .onChange(of: state.revealedIntentID) { _, id in
+                if let id { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
+    private var instructionIntents: [Intent] {
+        state.doc.intents.filter { $0.kind == .instruction }
+    }
+
+    private func intentCard(_ intent: Intent) -> some View {
+        let revealed = state.revealedIntentID == intent.id
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(intent.text).font(.subheadline).lineLimit(3)
+                Spacer()
+                statusBadge(for: intent.status)
+            }
+            if intent.status == .working, let thought = state.liveThought[intent.step], !thought.isEmpty {
+                Text(thought).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }
+            if let reply = intent.reply, !reply.isEmpty {
+                Text(reply).font(.caption).foregroundStyle(.secondary)
+            }
+            if !intent.summary.isEmpty {
+                Text(intent.summary).font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = intent.error, !error.isEmpty {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            if intent.status == .working {
+                Button("Stop") { state.stop(step: intent.step) }.font(.caption)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(revealed ? Color.accentColor.opacity(0.14) : Color(.secondarySystemBackground))
+        )
+        .onTapGesture {
+            state.revealedIntentID = intent.id
+            state.reveal(step: intent.step)
+            if let thread = intent.thread { state.openThread(thread) }
         }
     }
 
@@ -108,18 +128,14 @@ struct IPadIntentPane: View {
                 .padding(6)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             HStack {
-                Text("⌘↵ to send")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                Text("⌘↩ to send").font(.caption2).foregroundStyle(.tertiary)
                 Spacer()
-                Button {
-                    submitDraft()
-                } label: {
+                Button(action: submitDraft) {
                     Label("Send", systemImage: "arrow.up.circle.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: [.command])
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.running.isEmpty)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state.busy)
             }
         }
         .padding(12)
@@ -129,7 +145,11 @@ struct IPadIntentPane: View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         draft = ""
-        state.submit(trimmed)
+        if state.isCloudTarget {
+            state.submitCloud(trimmed)
+        } else {
+            state.submit(trimmed)
+        }
     }
 
     @ViewBuilder
