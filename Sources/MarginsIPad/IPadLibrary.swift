@@ -95,15 +95,6 @@ enum IPadLibrary {
         }
     }
 
-    static func delete(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.removeItem(at: url.deletingPathExtension().appendingPathExtension("md"))
-        try? FileManager.default.removeItem(at: url.deletingPathExtension().appendingPathExtension("assets"))
-        if UserDefaults.standard.url(forKey: lastDocumentKey)?.standardizedFileURL == url.standardizedFileURL {
-            UserDefaults.standard.removeObject(forKey: lastDocumentKey)
-        }
-    }
-
     static func exportHTML(from state: AppState) async -> URL? {
         await state.flushAndSave()
         let page = await state.exportableHTMLDocument()

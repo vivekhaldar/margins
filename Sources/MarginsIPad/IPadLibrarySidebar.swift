@@ -12,7 +12,6 @@ struct IPadLibrarySidebar: View {
     var onImport: () -> Void
     var onOpenSettings: () -> Void
     var onRename: (URL) -> Void
-    var onDelete: (URL) -> Void
 
     var body: some View {
         List {
@@ -51,7 +50,6 @@ struct IPadLibrarySidebar: View {
                         Button("Open") { onOpen(url) }
                         Button("Open in New Window") { IPadDocumentHost.shared.openInNewWindow(url) }
                         Button("Rename…") { onRename(url) }
-                        Button("Delete", role: .destructive) { onDelete(url) }
                     }
                 }
             }

@@ -42,8 +42,7 @@ struct IPadContentView: View {
                 state: state, sync: sync, localDocuments: $localDocuments, query: $libraryQuery,
                 onOpen: openDocument, onNew: createNewDocument, onImport: { showImporter = true },
                 onOpenSettings: { activeSheet = .settings },
-                onRename: beginRename,
-                onDelete: deleteDocument
+                onRename: beginRename
             )
         } detail: {
             detailWorkspace
@@ -333,16 +332,6 @@ struct IPadContentView: View {
             refreshLocalDocuments()
         } else {
             state.lastError = "Couldn't import \(url.lastPathComponent)."
-        }
-    }
-
-    private func deleteDocument(_ url: URL) {
-        let wasOpen = url.standardizedFileURL == state.fileURL.standardizedFileURL
-        IPadLibrary.delete(url)
-        refreshLocalDocuments()
-        if wasOpen {
-            if let next = localDocuments.first { state.open(next) }
-            else { createNewDocument() }
         }
     }
 
