@@ -1,3 +1,4 @@
+import Combine
 import MarginsCore
 import MarginsShared
 import PhotosUI
@@ -53,7 +54,7 @@ struct IPadContentView: View {
     private var presentedSheets: some View {
         splitView
             .sheet(item: $activeSheet, content: sheetContent)
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.marginsDocument, .plainText, .html, .json], allowsMultipleSelection: false, onCompletion: handleImport)
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.marginsDocument], allowsMultipleSelection: false, onCompletion: handleImport)
             .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhoto, matching: .images)
             .sheet(isPresented: $showShare) {
                 if let shareURL { IPadShareSheet(items: [shareURL]) }
@@ -95,14 +96,26 @@ struct IPadContentView: View {
 
     private var commandReceivers: some View {
         lifecycleObservers
-            .onReceive(NotificationCenter.default.publisher(for: .ipadNewDocument)) { _ in createNewDocument() }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadImportDocument)) { _ in showImporter = true }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadExportHTML)) { _ in Task { await exportHTML() } }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadShareMarkdown)) { _ in Task { await shareMarkdown() } }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadInsertPhoto)) { _ in showPhotoPicker = true }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadToggleAgent)) { _ in toggleIntentUI() }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadToggleHistory)) { _ in toggleHistory() }
-            .onReceive(NotificationCenter.default.publisher(for: .ipadNewWindow)) { _ in openWindow(value: state.fileURL) }
+            .onReceive(commandPublisher(.ipadNewDocument)) { _ in createNewDocument() }
+            .onReceive(commandPublisher(.ipadImportDocument)) { _ in showImporter = true }
+            .onReceive(commandPublisher(.ipadExportHTML)) { _ in Task { await exportHTML() } }
+            .onReceive(commandPublisher(.ipadShareMarkdown)) { _ in Task { await shareMarkdown() } }
+            .onReceive(commandPublisher(.ipadInsertPhoto)) { _ in showPhotoPicker = true }
+            .onReceive(commandPublisher(.ipadToggleAgent)) { _ in toggleIntentUI() }
+            .onReceive(commandPublisher(.ipadToggleHistory)) { _ in toggleHistory() }
+            .onReceive(commandPublisher(.ipadNewWindow)) { _ in openWindow(value: IPadLibrary.createDocument()) }
+    }
+
+    /// Menu commands are posted with the focused scene's `AppState`; every window listens,
+    /// so only the targeted one (or the active one, when nothing has focus) may react.
+    private func commandPublisher(_ name: Notification.Name) -> AnyPublisher<Notification, Never> {
+        let target = state
+        return NotificationCenter.default.publisher(for: name)
+            .filter { note in
+                if let sender = note.object as? AppState { return sender === target }
+                return IPadDocumentHost.shared.activeState === target
+            }
+            .eraseToAnyPublisher()
     }
 
     private var errorPresented: Binding<Bool> {
@@ -241,7 +254,6 @@ struct IPadContentView: View {
                 Button("Share Document") { shareURL = state.fileURL; showShare = true }
                 Button("Export HTML…") { Task { await exportHTML() } }
                 Button("Share Markdown…") { Task { await shareMarkdown() } }
-                Button("Open in New Window") { openWindow(value: state.fileURL) }
                 if !sync.isInSyncedLibrary(state.fileURL) {
                     Button("Move to Margins Library") { sync.moveToSyncedLibrary(state: state) }
                 }

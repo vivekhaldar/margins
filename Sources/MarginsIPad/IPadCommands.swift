@@ -8,18 +8,18 @@ struct IPadCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Document") { NotificationCenter.default.post(name: .ipadNewDocument, object: nil) }
+            Button("New Document") { post(.ipadNewDocument) }
                 .keyboardShortcut("n")
-            Button("New Window") { NotificationCenter.default.post(name: .ipadNewWindow, object: nil) }
+            Button("New Window") { post(.ipadNewWindow) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-            Button("Open…") { NotificationCenter.default.post(name: .ipadImportDocument, object: nil) }
+            Button("Open…") { post(.ipadImportDocument) }
                 .keyboardShortcut("o")
         }
         CommandGroup(after: .saveItem) {
-            Button("Export HTML…") { NotificationCenter.default.post(name: .ipadExportHTML, object: nil) }
+            Button("Export HTML…") { post(.ipadExportHTML) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(state == nil)
-            Button("Share Markdown…") { NotificationCenter.default.post(name: .ipadShareMarkdown, object: nil) }
+            Button("Share Markdown…") { post(.ipadShareMarkdown) }
                 .disabled(state == nil)
             Button("Move to Margins Library") {
                 if let state { SyncController.shared.moveToSyncedLibrary(state: state) }
@@ -38,7 +38,7 @@ struct IPadCommands: Commands {
         CommandMenu("Insert") {
             Button("Link…") { state?.editLink() }.keyboardShortcut("k")
                 .disabled((state?.semanticZoomStop.rawValue ?? 100) < 100)
-            Button("Image…") { NotificationCenter.default.post(name: .ipadInsertPhoto, object: nil) }
+            Button("Image…") { post(.ipadInsertPhoto) }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled((state?.semanticZoomStop.rawValue ?? 100) < 100)
         }
@@ -52,7 +52,7 @@ struct IPadCommands: Commands {
                 .disabled((state?.semanticZoomStop.rawValue ?? 100) < 100)
             Divider()
             Button((state?.showHistory ?? false) ? "Hide History" : "Show History") {
-                NotificationCenter.default.post(name: .ipadToggleHistory, object: nil)
+                post(.ipadToggleHistory)
             }
             .keyboardShortcut("h", modifiers: [.command, .option])
         }
@@ -67,6 +67,11 @@ struct IPadCommands: Commands {
                 ForEach(AgentToolPolicy.allCases) { Text($0.title).tag($0) }
             }
         }
+    }
+
+    /// Scene-scoped commands carry the focused document so only that window reacts.
+    private func post(_ name: Notification.Name) {
+        NotificationCenter.default.post(name: name, object: state)
     }
 
     @ViewBuilder
@@ -132,7 +137,7 @@ struct IPadCommands: Commands {
             .keyboardShortcut("o", modifiers: [.command, .control])
         Button((state?.zenMode ?? false) ? "Exit Zen Mode" : "Enter Zen Mode") { state?.toggleZenMode() }
             .keyboardShortcut("f", modifiers: [.command, .shift])
-        Button("Show Agent") { NotificationCenter.default.post(name: .ipadToggleAgent, object: nil) }
+        Button("Show Agent") { post(.ipadToggleAgent) }
             .keyboardShortcut("i", modifiers: [.command, .option])
     }
 }

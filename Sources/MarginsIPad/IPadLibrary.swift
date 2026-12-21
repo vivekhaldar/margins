@@ -58,6 +58,8 @@ enum IPadLibrary {
 
     static func importFile(from source: URL) -> URL? {
         prepare()
+        // Files already in the library (Files app, open-in-place) open directly instead of being duplicated.
+        if contains(source) { return source }
         let accessed = source.startAccessingSecurityScopedResource()
         defer { if accessed { source.stopAccessingSecurityScopedResource() } }
         let dest = uniqueDestination(named: source.lastPathComponent)
@@ -67,6 +69,10 @@ enum IPadLibrary {
         } catch {
             return nil
         }
+    }
+
+    static func contains(_ url: URL) -> Bool {
+        url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL
     }
 
     static func rename(_ url: URL, to rawName: String) -> URL? {

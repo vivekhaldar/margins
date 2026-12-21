@@ -27,7 +27,11 @@ final class IPadPlatformServices: NSObject, PlatformServices, ASWebAuthenticatio
     }
 
     func revealDirectory(_ url: URL) {
-        UIApplication.shared.open(url)
+        // iOS can't open file:// URLs; the Files app accepts the same path under `shareddocuments://`.
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.scheme = "shareddocuments"
+        guard let filesURL = components?.url else { return }
+        UIApplication.shared.open(filesURL)
     }
 
     func applyAppearance(_ mode: AppearanceMode) {
