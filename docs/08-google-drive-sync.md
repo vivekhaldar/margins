@@ -69,7 +69,8 @@ Core sync components live in `Sources/MarginsCore/Sync/`:
 - `SyncBackend.swift` — pluggable `SyncBackend` protocol (list changes, upload, download, delete) so additional backends can be added without changing the editor.
 - `GoogleOAuth.swift` — RFC 7636 S256 PKCE, `127.0.0.1` loopback callback server, token refresh/revocation, Keychain token store, and `GoogleOAuthConfig.usingDefault(_:)`.
 - `GoogleDriveBackend.swift` — Google Drive REST v3 client (`drive.file`, `appProperties`, `changes.list`, pagination, 401 token refresh retry).
-- `SyncIndex.swift` & `SyncEngine.swift` — persistent index, library scan, deduplication, debounced push, conflict-copy creation, offline queue, and on-demand download.
+- `SyncIndex.swift` & `SyncEngine.swift` — persistent index, debounced push, conflict-copy creation, offline queue, and on-demand download.
+- `SyncEngine+Scan.swift` & `LibraryScanCache.swift` — library scan and duplicate-ID healing. Files whose `stat` data is unchanged since the last scan are not read; changed files are hashed, and only their ID and title are decoded. The cache is in memory, and every file is re-hashed hourly.
 
 App integration lives in `Sources/Margins/SyncController.swift`, `LibraryPickerView.swift`, `SettingsView.swift`, `ProjectFolderStore.swift`, and `FileChangeWatcher.swift`.
 

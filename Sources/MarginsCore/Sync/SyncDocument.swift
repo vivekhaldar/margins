@@ -90,3 +90,23 @@ public struct SyncDocument {
         self.document = document
     }
 }
+
+/// The fields a library scan needs. Skips versions, intents, assets and annotations, which are
+/// most of a file's size, but still rejects files that aren't shaped like a document.
+struct SyncDocumentHeader: Decodable {
+    let id: UUID?
+    let title: String
+
+    static func decode(_ data: Data) throws -> SyncDocumentHeader {
+        try JSONDecoder().decode(SyncDocumentHeader.self, from: data)
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: MarginsDocument.CodingKeys.self)
+        id = try fields.decodeIfPresent(UUID.self, forKey: .id)
+        title = MarginsDocument(html: try fields.decode(String.self, forKey: .html)).title
+        _ = try fields.decode(Int.self, forKey: .nextStep)
+        _ = try fields.nestedUnkeyedContainer(forKey: .intents)
+        _ = try fields.nestedUnkeyedContainer(forKey: .versions)
+    }
+}
