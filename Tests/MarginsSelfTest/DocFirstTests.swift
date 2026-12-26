@@ -28,6 +28,7 @@ func runDocFirstTests() {
     runCanvasPromptTests()
     runReplyPolicyTests()
     runReplyPolicyEnforceTests()
+    runPlacementPolicyTests()
 }
 
 private func runCanvasPromptTests() {
@@ -151,4 +152,23 @@ private func checkEnforce(long: String, request: GenerationRequest) async throws
         check(kept.outcome == .kept && kept.plan == plan, "kept: \(message)")
     }
     check(untouched.requests.isEmpty, "kept turns make no extra model call")
+}
+
+private func runPlacementPolicyTests() {
+    test("placement policy consumes the Command-Enter prompt") {
+        let answer = EditOp(op: .insertAfter, blockId: "b4", html: "<p>Answer.</p>")
+        let moved = PlacementPolicy.ensurePromptConsumed(EditPlan(edits: [answer]), promptID: "b9")
+        check(moved.edits == [answer, EditOp(op: .delete, blockId: "b9")], "insert elsewhere gains a prompt delete")
+        let replaced = EditPlan(edits: [EditOp(op: .replace, blockId: "b9", html: "<p>Answer.</p>")])
+        check(PlacementPolicy.ensurePromptConsumed(replaced, promptID: "b9") == replaced, "in-place replace is untouched")
+        let deleted = EditPlan(edits: [answer, EditOp(op: .delete, blockId: "b9")])
+        check(PlacementPolicy.ensurePromptConsumed(deleted, promptID: "b9") == deleted, "existing delete is untouched")
+        let deleteFirst = EditPlan(edits: [EditOp(op: .delete, blockId: "b9"), answer])
+        check(PlacementPolicy.ensurePromptConsumed(deleteFirst, promptID: "b9").edits.first == answer,
+              "prompt delete moves after the placement edit")
+        check(PlacementPolicy.ensurePromptConsumed(EditPlan(edits: []), promptID: "b9").edits.isEmpty, "empty plan stays empty")
+        check(PlacementPolicy.isStandalone("<p>do it</p>") && PlacementPolicy.isStandalone("<h2>x</h2>"), "paragraphs are standalone")
+        check(!PlacementPolicy.isStandalone("<ul><li>do it</li></ul>") && !PlacementPolicy.isStandalone("<pre>x</pre>"),
+              "containers are not deleted")
+    }
 }

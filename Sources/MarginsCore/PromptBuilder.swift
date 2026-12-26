@@ -182,19 +182,24 @@ public enum PromptBuilder {
         return s
     }
 
-    /// Command-Enter turns a rough prompt in the document into finished prose at that location.
+    /// Command-Enter turns a rough prompt in the document into finished prose where it fits in the
+    /// document's flow; the prompt block is then removed (see `PlacementPolicy`).
     public static func paragraphPrompt(blocks: [Block], blockId: String, instruction: String,
                                        sources: [SourceMaterial] = []) -> String {
         let task = """
         The author pressed Command-Enter on a rough prompt within block [\(blockId)].
         Treat the paragraph below as an instruction to carry out, then write a clean, synthesized answer \
         directly into the document, matching the surrounding voice, structure, and level of detail.
-        Replace the rough prompt paragraph with the finished answer using a replace operation on \
-        blockId "\(blockId)". You may return several complete HTML blocks in that replacement.
-        If the prompt is inside a list, table, quote, or another larger block, preserve the rest of that \
-        block and its structure; replace only the prompt's content. Leave unrelated blocks unchanged.
+        Put the answer where it fits in the document's flow. If an existing section covers the topic, use \
+        insertAfter on that section's last block, or replace a block to merge the answer in. Otherwise add \
+        it as a new section where it reads best. Then delete block "\(blockId)" (the rough prompt). Use \
+        replace on blockId "\(blockId)" only when the prompt's own location is the best place; you may \
+        return several complete HTML blocks in that replacement. List the placement edit before the delete.
+        If the prompt is inside a list, table, quote, or another larger block, do not delete that block: \
+        preserve the rest of it and its structure, and replace only the prompt's content. Leave unrelated \
+        blocks unchanged.
         Use tools when needed to research or carry out the request. If it requests project work, do the \
-        work and synthesize the verified outcome into the document at the prompt's location.
+        work and synthesize the verified outcome into the document.
         Return document edits even when the rough prompt is phrased as a question; a reply alone does \
         not fulfill this request. Do not merely polish or repeat the rough prompt.
         \(appAnswerHint)

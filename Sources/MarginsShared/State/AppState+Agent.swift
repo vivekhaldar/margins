@@ -47,6 +47,7 @@ public extension AppState {
                 var plan = try await executeEditPlan(provider, request: request, agent: agent, step: step, session: documentID)
                 plan = try await keepAnswerInDocument(plan, message: text, anchor: paragraphBlockID ?? snapshot.focus.last ?? snapshot.blocks.last?.id ?? "^",
                                                       replace: paragraphBlockID != nil, step: step, provider: provider, request: request)
+                if let paragraphBlockID { plan = consumeParagraphPrompt(plan, promptID: paragraphBlockID, blocks: snapshot.blocks) }
                 guard documentSessionID == documentID else { return }
                 if paragraphBlockID != nil && plan.edits.isEmpty {
                     throw ProviderError.protocolError("The agent returned no document update. Retry the paragraph prompt.")

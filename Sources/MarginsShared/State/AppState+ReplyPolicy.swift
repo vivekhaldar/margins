@@ -13,4 +13,10 @@ public extension AppState {
         return try await ReplyPolicy.enforce(plan, message: message, anchor: anchor, replace: replace,
                                              provider: provider, request: request).plan
     }
+
+    /// Command-Enter answers may land anywhere; remove a standalone prompt the plan left behind (see `PlacementPolicy`).
+    func consumeParagraphPrompt(_ plan: EditPlan, promptID: String, blocks: [Block]) -> EditPlan {
+        guard let prompt = blocks.first(where: { $0.id == promptID }), PlacementPolicy.isStandalone(prompt.html) else { return plan }
+        return PlacementPolicy.ensurePromptConsumed(plan, promptID: promptID)
+    }
 }

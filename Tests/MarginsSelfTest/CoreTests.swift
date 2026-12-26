@@ -113,14 +113,17 @@ func runCoreTests() {
         check(r.contains("blockId \"b9\"") && r.contains("this was an insertion"), "refine prompt")
     }
 
-    test("paragraph prompt writes an answer at its original location") {
+    test("paragraph prompt places its answer where it fits") {
         let blocks = [Block(id: "b1", html: "<h1>Context</h1>"),
                       Block(id: "b2", html: "<p>Why does this matter?</p>")]
         let prompt = PromptBuilder.paragraphPrompt(blocks: blocks, blockId: "b2", instruction: "Why does this matter?")
         check(prompt.contains("[b1] <h1>Context</h1>"), "paragraph answer receives surrounding context")
-        check(prompt.contains("blockId \"b2\""), "replacement targets the originating block")
+        check(prompt.contains("insertAfter on that section's last block"), "answer may go under an existing section")
+        check(prompt.contains("delete block \"b2\""), "prompt block is deleted after placement")
+        check(prompt.contains("replace on blockId \"b2\""), "in-place replacement remains allowed")
+        check(!prompt.contains("prompt's location"), "project work is not pinned to the prompt")
         check(prompt.contains("reply alone does not fulfill"), "questions still require document edits")
-        check(prompt.contains("preserve the rest of that block"), "nested prompts preserve their container")
+        check(prompt.contains("do not delete that block"), "nested prompts preserve their container")
         check(prompt.contains("ROUGH PROMPT\nWhy does this matter?"), "rough instruction retained")
         let ordinary = PromptBuilder.editPrompt(blocks: blocks, instruction: "Why does this matter?")
         check(!ordinary.contains("ROUGH PROMPT"), "ordinary submissions keep their behavior")
